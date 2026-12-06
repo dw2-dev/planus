@@ -277,7 +277,10 @@ function MoneyCard({ trip, money, myId }: { trip: Trip; money: MoneyState; myId:
   const code = trip.currency;
   const decimals = currencyOf(code).decimals;
   const spent = totalSpent(money.expenses);
-  const funds = fundsSummary(money.funds, money.expenses);
+  // 공금이 있으면 남은 공금을, 없으면 내가 볼 수 있는 가진 돈 전체를 보여 준다(예산 화면 맨 위와 같게).
+  const poolFunds = money.funds.filter((fund) => fund.ownerId === null);
+  const hasPool = poolFunds.length > 0;
+  const funds = fundsSummary(hasPool ? poolFunds : money.funds, money.expenses);
   const hasFunds = money.funds.length > 0;
   const totals = balanceTotals(
     balances(
@@ -320,7 +323,9 @@ function MoneyCard({ trip, money, myId }: { trip: Trip; money: MoneyState; myId:
                 code,
               )}
             </Text>
-            <Text style={styles.prepLabel}>{hasFunds ? '남은 돈' : '내 몫'}</Text>
+            <Text style={styles.prepLabel}>
+              {hasPool ? '공금 남은 돈' : hasFunds ? '남은 돈' : '내 몫'}
+            </Text>
           </View>
         </View>
         <Text style={styles.prepLine} numberOfLines={1}>

@@ -114,6 +114,18 @@ export default function HomeScreen() {
           </View>
         )}
 
+        {/* 피넛 인사말: 여행이 있든 없든 맨 위에 둔다. 설정에서 끌 수 있다. */}
+        {!waiting && (hasTrips || empty) && helloOn && (
+          <View style={styles.hello}>
+            <Peanut />
+            <View style={[styles.bubble, { backgroundColor: theme.tint }]}>
+              <View style={[styles.bubbleTail, { backgroundColor: theme.tint }]} />
+              <Text style={styles.bubbleTitle}>{message.title}</Text>
+              <Text style={styles.bubbleDetail}>{message.detail}</Text>
+            </View>
+          </View>
+        )}
+
         {!waiting && empty && (
           <View style={styles.calendar}>
             <MonthCalendar
@@ -165,17 +177,6 @@ export default function HomeScreen() {
 
         {!waiting && hasTrips && (
           <>
-            {helloOn && (
-              <View style={styles.hello}>
-                <Peanut />
-                <View style={[styles.bubble, { backgroundColor: theme.tint }]}>
-                  <View style={[styles.bubbleTail, { backgroundColor: theme.tint }]} />
-                  <Text style={styles.bubbleTitle}>{message.title}</Text>
-                  <Text style={styles.bubbleDetail}>{message.detail}</Text>
-                </View>
-              </View>
-            )}
-
             <View style={styles.calendar}>
               <MonthCalendar
                 year={shown.year}

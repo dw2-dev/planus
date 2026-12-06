@@ -50,16 +50,43 @@ function dayHead(date: DateKey): string {
   return `${month + 1}. ${day} ${weekdayName(date)}`;
 }
 
-/** 가진 돈과 쓴 돈(시안 12). 남은 돈, 가진 돈 목록, 날짜별 지출 */
+/** 가진 돈과 쓴 돈(시안 12). 맨 위에 남은 공금, 그 아래 가진 돈 목록과 날짜별 지출 */
 export function MoneyOverview({ trip, money, me }: Props) {
   const { theme } = useAppTheme();
   const code = trip.currency;
   const currency = currencyOf(code);
-  const summary = fundsSummary(money.funds, money.expenses);
+  // 맨 위에는 공금을 둔다. 내 돈(나만 보는 돈)은 그 아래에 따로 보여 준다.
+  const poolFunds = money.funds.filter((fund) => fund.ownerId === null);
+  const myFunds = money.funds.filter((fund) => fund.ownerId !== null);
+  const pool = fundsSummary(poolFunds, money.expenses);
+  const own = fundsSummary(myFunds, money.expenses);
+  const hasPool = poolFunds.length > 0;
+  const hasOwn = myFunds.length > 0;
   const spent = totalSpent(money.expenses);
   const mine = myShareTotal(money.expenses, me.userId, currency.decimals);
   const days = expensesByDate(money.expenses);
   const hasFunds = money.funds.length > 0;
+  // 맨 위 큰 숫자: 공금이 있으면 공금, 없고 내 돈만 있으면 내 돈, 둘 다 없으면 쓴 돈
+  const top = hasPool
+    ? {
+        label: '공금 남은 돈',
+        amount: pool.left,
+        detail: `모은 ${formatMoney(pool.prepared, code)} 중 ${formatMoney(pool.spent, code)} 썼어요`,
+      }
+    : hasOwn
+      ? {
+          label: '내 돈 남은 돈 · 나만 보여요',
+          amount: own.left,
+          detail: `준비한 ${formatMoney(own.prepared, code)} 중 ${formatMoney(own.spent, code)} 썼어요`,
+        }
+      : {
+          label: '쓴 돈',
+          amount: spent,
+          detail:
+            trip.moneyMode === 'pool'
+              ? '모은 공금을 아래 "가진 돈"에 적어 두면 남은 공금이 여기에 보여요'
+              : '가진 돈을 적어 두면 남은 돈이 보여요',
+        };
 
   const settingsLine = `${currency.name}(${code}) · ${
     trip.dailyBudget === null ? '하루 예산 없음' : `하루 ${formatMoney(trip.dailyBudget, code)}`
@@ -68,15 +95,19 @@ export function MoneyOverview({ trip, money, me }: Props) {
   return (
     <View style={styles.wrap}>
       <View style={styles.card}>
-        <Text style={styles.small}>{hasFunds ? '남은 돈' : '쓴 돈'}</Text>
-        <Text style={[styles.big, hasFunds && summary.left < 0 && { color: base.danger }]}>
-          {formatMoney(hasFunds ? summary.left : spent, code)}
+        <Text style={styles.small}>{top.label}</Text>
+        <Text style={[styles.big, hasFunds && top.amount < 0 && { color: base.danger }]}>
+          {formatMoney(top.amount, code)}
         </Text>
-        <Text style={styles.small}>
-          {hasFunds
-            ? `준비한 ${formatMoney(summary.prepared, code)} 중 ${formatMoney(summary.spent, code)} 썼어요`
-            : '가진 돈을 적어 두면 남은 돈이 보여요'}
-        </Text>
+        <Text style={styles.small}>{top.detail}</Text>
+        {hasPool && hasOwn && (
+          <View style={styles.ownLine}>
+            <Text style={styles.small}>내 돈 남은 돈 · 나만 보여요</Text>
+            <Text style={[styles.ownAmount, own.left < 0 && { color: base.danger }]}>
+              {formatMoney(own.left, code)}
+            </Text>
+          </View>
+        )}
         <View style={styles.stats}>
           <View style={styles.stat}>
             <Text style={styles.statNumber}>{formatMoney(spent, code)}</Text>
@@ -283,6 +314,17 @@ const styles = StyleSheet.create({
   card: { backgroundColor: base.card, borderRadius: 20, paddingVertical: 14, paddingHorizontal: 16, gap: 6 },
   small: { fontSize: 12, color: base.sub },
   big: { fontSize: 28, fontWeight: '700', color: base.ink },
+  ownLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 4,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: base.line,
+  },
+  ownAmount: { fontSize: 15, fontWeight: '700', color: base.ink },
   stats: { flexDirection: 'row', gap: 8, marginTop: 6 },
   stat: {
     flex: 1,
