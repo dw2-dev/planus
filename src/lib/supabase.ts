@@ -3,6 +3,8 @@ import 'expo-sqlite/localStorage/install';
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+import { sessionStorage } from '@/lib/session-storage';
+
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const publishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
@@ -14,7 +16,8 @@ export const supabase: SupabaseClient | null =
   url && publishableKey
     ? createClient(url, publishableKey, {
         auth: {
-          storage: typeof localStorage === 'undefined' ? undefined : localStorage,
+          // 폰에서는 보안 저장소, 웹에서는 브라우저 저장소
+          storage: sessionStorage,
           autoRefreshToken: true,
           persistSession: true,
           detectSessionInUrl: false,

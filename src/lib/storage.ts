@@ -19,3 +19,6 @@ export function writeLocal(key: string, value: string): void {
     // 저장에 실패해도 앱은 계속 쓸 수 있어야 한다. 다음에 켜면 기본값으로 돌아갈 뿐이다.
   }
 }
+
+/** 지난번에 쓴 내 이름. 새 여행을 만들거나 참여할 때 미리 채워 준다. */
+export const NICKNAME_KEY = 'planus.nickname';

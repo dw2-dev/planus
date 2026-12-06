@@ -1,10 +1,26 @@
-import { ComingSoon } from '@/components/coming-soon';
+import { useRouter } from 'expo-router';
 
+import { TripForm } from '@/components/trip-form';
+import { NICKNAME_KEY, readLocal, writeLocal } from '@/lib/storage';
+import { createTrip } from '@/lib/trips';
+import { refreshTrips } from '@/lib/use-trips';
+
+/** 새 여행 만들기(시안 02). 통화와 회화는 예산과 회화를 만드는 단계에서 붙인다. */
 export default function NewTripScreen() {
+  const router = useRouter();
+
   return (
-    <ComingSoon
-      title="새 여행 만들기는 다음 단계에서 붙여요"
-      detail="이름, 날짜, 달력 색, 돈 쓰는 방식을 넣는 화면이 여기에 들어와요. (시안 02)"
+    <TripForm
+      askNickname
+      initial={{ nickname: readLocal(NICKNAME_KEY) ?? '' }}
+      submitLabel="여행 만들기"
+      hint="메이트 초대는 만든 다음 여행 화면에서 해요"
+      onSubmit={async ({ nickname, ...input }) => {
+        const id = await createTrip(input, nickname);
+        writeLocal(NICKNAME_KEY, nickname);
+        await refreshTrips();
+        router.replace({ pathname: '/trips/[id]', params: { id } });
+      }}
     />
   );
 }

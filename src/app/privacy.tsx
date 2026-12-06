@@ -1,0 +1,90 @@
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { useAppTheme } from '@/theme/theme-context';
+import { base } from '@/theme/themes';
+
+const sections: { title: string; lines: string[] }[] = [
+  {
+    title: '서버에 저장하는 것',
+    lines: [
+      '여행마다 내가 적은 닉네임',
+      '여행 내용: 이름, 날짜, 할 일, 짐, 일정, 후기, 지출, 정산',
+      '이메일 주소: 설정에서 계정에 연결한 사람만',
+      '사용자를 구별하는 무작위 번호. 이름이나 전화번호와 이어져 있지 않아요.',
+    ],
+  },
+  {
+    title: '이 폰에만 저장하는 것',
+    lines: [
+      '서류 보관함의 파일, 서류 이름, 메모. 서버로 보내지 않아요.',
+      '테마 색, 기본 닉네임, 회화에서 고른 말, 잠금 설정',
+      '로그인 정보. 폰의 보안 저장소에 둬요.',
+    ],
+  },
+  {
+    title: '누가 볼 수 있나요',
+    lines: [
+      '여행 내용은 그 여행에 참여한 메이트만 봐요.',
+      '"내 돈"으로 적은 가진 돈은 나만 봐요.',
+      '이메일 주소는 메이트에게도 보이지 않아요.',
+      '광고나 사용 기록 분석 도구를 쓰지 않고, 다른 곳에 팔거나 넘기지 않아요.',
+    ],
+  },
+  {
+    title: '어디에 보관하나요',
+    lines: [
+      '서버는 Supabase의 데이터베이스를 써요. 확인 코드 메일도 Supabase를 거쳐 나가요.',
+      '폰과 서버 사이는 암호화된 연결(HTTPS)로 오가요.',
+    ],
+  },
+  {
+    title: '지우려면',
+    lines: [
+      '여행 하나: 여행을 만든 사람이 여행 수정에서 지워요.',
+      '전부: 설정 > 계정 > 계정 지우기. 서버의 내 계정, 이메일, 내가 만든 것이 지워져요.',
+      '서류: 서류 화면에서 하나씩, 또는 설정에서 한꺼번에 지워요.',
+    ],
+  },
+  {
+    title: '문의',
+    lines: ['앱을 정식으로 내놓기 전에, 운영하는 사람과 연락할 곳을 여기에 적어요.'],
+  },
+];
+
+/** 개인정보 처리방침. 앱이 실제로 저장하는 것만 적는다. 저장하는 것이 바뀌면 여기도 고친다. */
+export default function PrivacyScreen() {
+  const { theme } = useAppTheme();
+
+  return (
+    <ScrollView style={{ backgroundColor: theme.background }} contentContainerStyle={styles.content}>
+      <Text style={styles.lead}>
+        planus는 가입 없이 쓸 수 있고, 꼭 필요한 것만 저장해요. 아래가 전부예요.
+      </Text>
+      {sections.map((section) => (
+        <View key={section.title} style={styles.card}>
+          <Text style={styles.title} accessibilityRole="header">
+            {section.title}
+          </Text>
+          {section.lines.map((line) => (
+            <View key={line} style={styles.line}>
+              <Text style={styles.dot}>·</Text>
+              <Text style={styles.text}>{line}</Text>
+            </View>
+          ))}
+        </View>
+      ))}
+      <Text style={styles.note}>2026년 12월 6일 초안</Text>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 20, paddingBottom: 32, gap: 12 },
+  lead: { fontSize: 14, lineHeight: 21, color: base.ink },
+  card: { backgroundColor: base.card, borderRadius: 20, padding: 16, gap: 6 },
+  title: { fontSize: 15, fontWeight: '700', color: base.ink, marginBottom: 2 },
+  line: { flexDirection: 'row', gap: 6 },
+  dot: { fontSize: 13, lineHeight: 20, color: base.sub },
+  text: { flex: 1, fontSize: 13, lineHeight: 20, color: base.ink },
+  note: { fontSize: 12, color: base.sub, textAlign: 'center' },
+});
