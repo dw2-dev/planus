@@ -51,10 +51,11 @@
 메일에 코드가 찍혀 나오려면 Supabase 대시보드에서 한 번 손봐야 한다.
 
 - Authentication > Sign In / Providers에서 Email을 켠다.
-- Authentication > Emails의 "Magic link or OTP"와 "Change email address" 틀에 `{{ .Token }}`을
-  넣는다. 예: `<p>코드: {{ .Token }}</p>`. 이게 없으면 메일에 6자리 코드 대신 링크만 온다.
-- Supabase에 딸린 기본 메일은 시험용이다. 프로젝트 팀원 주소로만 가고 한 시간에 2통쯤만 나간다.
-  메이트까지 쓰게 하려면 따로 메일 보내는 곳(SMTP)을 연결해야 한다.
+- 먼저 메일 보내는 곳(SMTP)을 따로 연결한다(Authentication > Emails의 "Set up SMTP").
+  Supabase에 딸린 기본 메일로는 메일 틀을 고칠 수 없어서 코드 대신 링크만 가고, 프로젝트 팀원
+  주소로만, 한 시간에 2통쯤만 나간다. 그래서 SMTP를 연결하기 전에는 이메일 연결을 쓸 수 없다.
+- SMTP를 연결한 뒤 "Magic link or OTP"와 "Change email address" 틀의 Source에 `{{ .Token }}`을
+  글자 그대로 넣는다. 예: `<p>코드: {{ .Token }}</p>`. 메일을 보낼 때 그 자리가 6자리 코드로 바뀐다.
 - 이메일 연결은 실제 메일로는 아직 확인하지 못했다(브라우저에서 가짜 응답으로만 확인). 처음 켤 때
   코드 받기부터 연결까지 한 번 해 본다.
 
