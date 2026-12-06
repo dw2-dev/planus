@@ -133,17 +133,7 @@ export function MoneyOverview({ trip, money, me }: Props) {
         )}
       </View>
 
-      {me.canEdit && (
-        <Link href={{ pathname: '/trips/[id]/expense', params: { id: trip.id } }} asChild>
-          <Pressable
-            style={StyleSheet.flatten([styles.addExpense, { backgroundColor: theme.accent }])}
-            accessibilityRole="button"
-            accessibilityLabel="지출 입력">
-            <Text style={[styles.addExpenseLabel, { color: theme.onAccent }]}>+ 지출 입력</Text>
-          </Pressable>
-        </Link>
-      )}
-
+      {/* 가진 돈을 먼저 적고 나서 지출을 적는 순서라, 가진 돈을 지출 입력보다 위에 둔다. */}
       <View style={styles.card}>
         <View style={styles.head}>
           <Text style={styles.title}>가진 돈</Text>
@@ -168,6 +158,17 @@ export function MoneyOverview({ trip, money, me }: Props) {
           />
         ))}
       </View>
+
+      {me.canEdit && (
+        <Link href={{ pathname: '/trips/[id]/expense', params: { id: trip.id } }} asChild>
+          <Pressable
+            style={StyleSheet.flatten([styles.addExpense, { backgroundColor: theme.accent }])}
+            accessibilityRole="button"
+            accessibilityLabel="지출 입력">
+            <Text style={[styles.addExpenseLabel, { color: theme.onAccent }]}>+ 지출 입력</Text>
+          </Pressable>
+        </Link>
+      )}
 
       {days.length === 0 ? (
         <View style={styles.card}>
