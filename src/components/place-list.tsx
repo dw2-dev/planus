@@ -4,7 +4,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Chip } from '@/components/controls';
 import { weekdayName } from '@/lib/dates';
-import { closedWarning, dayDate, placeLine, type Place, type Plan, type Stop } from '@/lib/itinerary';
+import {
+  closedWarning,
+  dayDate,
+  placeLine,
+  type Place,
+  type Plan,
+  type Stop,
+} from '@/lib/itinerary';
 import type { Trip } from '@/lib/trips';
 import { useAppTheme } from '@/theme/theme-context';
 import { base } from '@/theme/themes';
@@ -201,7 +208,13 @@ const styles = StyleSheet.create({
   text: { gap: 1 },
   name: { fontSize: 15, fontWeight: '700', color: base.ink },
   line: { fontSize: 13, color: base.sub },
-  tags: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 4, maxWidth: 130 },
+  tags: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: 4,
+    maxWidth: 130,
+  },
   tag: { paddingVertical: 4, paddingHorizontal: 8, borderRadius: 10 },
   tagLabel: { fontSize: 12, fontWeight: '700' },
   put: { minHeight: 44, paddingHorizontal: 6, justifyContent: 'center' },

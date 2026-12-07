@@ -8,6 +8,12 @@ import { readLocal, writeLocal } from '@/lib/storage';
 /** 홈 맨 위 피넛 인사말. 'off'면 숨긴다. */
 export const PEANUT_HELLO_KEY = 'planus.peanutHello';
 
+/** 여행지 돈을 원화로도 어림해 보여 주기. 'off'면 환율을 받아 오지도 않는다. */
+export const KRW_RATE_KEY = 'planus.krwRate';
+
+/** 폰 알림(마감, 출발 전날). 'on'일 때만 켜진 것이다(폰의 허락을 받아야 해서 처음에는 꺼져 있다). */
+export const REMINDERS_KEY = 'planus.reminders';
+
 const cache = new Map<string, string | null>();
 const listeners = new Set<() => void>();
 
@@ -27,6 +33,15 @@ export function setPref(key: string, value: string): void {
   cache.set(key, value);
   writeLocal(key, value);
   listeners.forEach((listener) => listener());
+}
+
+/** 저장된 값 그대로. 한 번도 바꾼 적이 없으면 null */
+export function usePrefValue(key: string): string | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => read(key),
+    () => null,
+  );
 }
 
 /** 켜져 있는지. 한 번도 바꾼 적이 없으면 켜진 것으로 본다. */

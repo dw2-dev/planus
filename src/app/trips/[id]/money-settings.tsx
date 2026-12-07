@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,13 +13,15 @@ import {
 
 import { Chip } from '@/components/controls';
 import { ErrorBox, Field, Label, PrimaryButton } from '@/components/form';
+import { SearchPicker } from '@/components/search-picker';
+import { currencyCountries, flagOf, searchCurrencies, tripCountry, withRo } from '@/lib/countries';
 import { amountText, currencies, currencyOf, formatMoney, parseAmount } from '@/lib/money';
 import { updateTripMoney, type Trip } from '@/lib/trips';
-import { refreshTrips, useTrip } from '@/lib/use-trips';
+import { tripChanged, useTrip } from '@/lib/use-trips';
 import { useAppTheme } from '@/theme/theme-context';
 import { base } from '@/theme/themes';
 
-/** 통화와 하루 예산. 환율과 원화 표시는 뒤에 붙인다. */
+/** 통화와 하루 예산. 통화는 나라나 돈 이름으로 찾아서 고른다. */
 export default function MoneySettingsScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -48,6 +51,8 @@ export default function MoneySettingsScreen() {
 }
 
 function SettingsForm({ trip, onDone }: { trip: Trip; onDone: () => void }) {
+  const { theme } = useAppTheme();
+  const [picking, setPicking] = useState(false);
   const listed = currencies.some((c) => c.code === trip.currency);
   const [code, setCode] = useState(trip.currency);
   const [custom, setCustom] = useState(!listed);
@@ -58,16 +63,20 @@ function SettingsForm({ trip, onDone }: { trip: Trip; onDone: () => void }) {
   const cleanCode = code.trim().toUpperCase();
   const validCode = /^[A-Z]{3}$/.test(cleanCode);
   const dailyValue = daily.trim() === '' ? null : parseAmount(daily);
+  // 여행지의 나라가 쓰는 돈과 다르면 바꾸기를 권한다.
+  const country = tripCountry(trip);
+  const suggest = country && country.currency !== cleanCode ? country : null;
 
   const save = async () => {
-    if (!validCode) return setError('통화 코드는 영문 3글자로 적어 주세요. 예: AUD');
-    if (daily.trim() !== '' && dailyValue === null) return setError('하루 예산은 숫자로 적어 주세요.');
+    if (!validCode) return setError('통화 코드는 영문 3글자로 적어 주세요. 예: FJD');
+    if (daily.trim() !== '' && dailyValue === null)
+      return setError('하루 예산은 숫자로 적어 주세요.');
     setError(null);
     setBusy(true);
     try {
       await updateTripMoney(trip.id, { currency: cleanCode, dailyBudget: dailyValue });
       onDone();
-      await refreshTrips();
+      await tripChanged(trip.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : '저장하지 못했어요. 다시 해 주세요.');
       setBusy(false);
@@ -82,24 +91,52 @@ function SettingsForm({ trip, onDone }: { trip: Trip; onDone: () => void }) {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.group}>
           <Label>돈을 적을 통화</Label>
-          <View style={styles.chips} accessibilityRole="radiogroup">
-            {currencies.map((currency) => (
-              <Chip
-                key={currency.code}
-                label={`${currency.name} ${currency.code}`}
-                selected={!custom && code === currency.code}
-                onPress={() => {
-                  setCustom(false);
-                  setCode(currency.code);
-                }}
-              />
-            ))}
-            <Chip
-              label="다른 통화"
-              selected={custom}
+          {!custom && (
+            <Pressable
+              style={styles.current}
+              onPress={() => setPicking(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`${currencyOf(cleanCode).name} ${cleanCode}, 통화 바꾸기`}>
+              <View style={styles.currentText}>
+                <Text
+                  style={
+                    styles.currentTitle
+                  }>{`${currencyOf(cleanCode).name} · ${cleanCode}`}</Text>
+                <Text style={styles.sub}>{currencyCountries(cleanCode)}</Text>
+              </View>
+              <Text style={[styles.change, { color: theme.accentText }]}>바꾸기</Text>
+            </Pressable>
+          )}
+          {suggest && (
+            <Pressable
+              style={[styles.suggest, { backgroundColor: theme.tint }]}
               onPress={() => {
-                setCustom(true);
-                if (currencies.some((c) => c.code === code)) setCode('');
+                setCustom(false);
+                setCode(suggest.currency);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`${currencyOf(suggest.currency).name} ${suggest.currency} 쓰기`}>
+              <Text style={styles.suggestText}>
+                {`${flagOf(suggest.code)} 여행지가 ${withRo(suggest.name)} 보여요. `}
+                <Text style={[styles.suggestAction, { color: theme.accentText }]}>
+                  {`${currencyOf(suggest.currency).name}(${suggest.currency}) 쓰기`}
+                </Text>
+              </Text>
+            </Pressable>
+          )}
+          <View style={styles.chips}>
+            <Chip
+              label="목록에 없는 통화"
+              selected={custom}
+              multi
+              onPress={() => {
+                if (custom) {
+                  setCustom(false);
+                  setCode(trip.currency);
+                } else {
+                  setCustom(true);
+                  setCode('');
+                }
               }}
             />
           </View>
@@ -108,7 +145,7 @@ function SettingsForm({ trip, onDone }: { trip: Trip; onDone: () => void }) {
               label="통화 코드 · 영문 3글자"
               value={code}
               onChangeText={setCode}
-              placeholder="AUD"
+              placeholder="FJD"
               autoCapitalize="characters"
               autoCorrect={false}
               maxLength={3}
@@ -138,6 +175,26 @@ function SettingsForm({ trip, onDone }: { trip: Trip; onDone: () => void }) {
         <ErrorBox message={error} />
         <PrimaryButton label="저장" onPress={save} busy={busy} />
       </ScrollView>
+
+      <SearchPicker
+        visible={picking}
+        title="돈을 적을 통화"
+        placeholder="나라나 돈 이름으로 찾기"
+        search={(query) =>
+          searchCurrencies(query).map((item) => ({
+            key: item.code,
+            title: `${item.name} · ${item.code}`,
+            detail: currencyCountries(item.code),
+          }))
+        }
+        selected={cleanCode}
+        emptyText='목록에 없는 통화예요. 닫고 "목록에 없는 통화"를 눌러 코드로 적어 주세요.'
+        onClose={() => setPicking(false)}
+        onPick={(picked) => {
+          setCode(picked);
+          setPicking(false);
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -150,4 +207,28 @@ const styles = StyleSheet.create({
   group: { gap: 8 },
   sub: { fontSize: 12, color: base.sub },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  current: {
+    minHeight: 60,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: base.border,
+    borderRadius: 12,
+    backgroundColor: base.card,
+  },
+  currentText: { flex: 1, gap: 2 },
+  currentTitle: { fontSize: 15, fontWeight: '700', color: base.ink },
+  change: { fontSize: 14, fontWeight: '700' },
+  suggest: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+  },
+  suggestText: { fontSize: 13, color: base.ink },
+  suggestAction: { fontWeight: '700' },
 });

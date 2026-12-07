@@ -7,6 +7,7 @@ import {
   balances,
   currencyOf,
   expenseCategories,
+  expenseVerdict,
   formatMoney,
   fundsSummary,
   totalSpent,
@@ -54,6 +55,18 @@ export function RecapPanel({ trip, plan, money, prep, me }: Props) {
     .sort((a, b) => {
       const score = (list: Review[]) => list.filter((r) => r.rating === 'again').length / list.length;
       return score(b.reviews) - score(a.reviews) || a.stop.day - b.stop.day;
+    });
+  // 지출에 남긴 후기(먹은 것, 산 것). 또 하고 싶은 것이 위로 온다.
+  const spentReviewed = money.expenses
+    .map((expense) => ({
+      expense,
+      reviews: money.expenseReviews.filter((r) => r.expenseId === expense.id),
+    }))
+    .filter((entry) => entry.reviews.length > 0)
+    .sort((a, b) => {
+      const score = (entry: typeof a) =>
+        entry.reviews.filter((r) => r.rating === 'again').length / entry.reviews.length;
+      return score(b) - score(a) || (a.expense.spentOn < b.expense.spentOn ? -1 : 1);
     });
   const mineMissing = plan.stops.filter(
     (stop) => !plan.reviews.some((r) => r.stopId === stop.id && r.userId === me.userId),
@@ -156,6 +169,30 @@ export function RecapPanel({ trip, plan, money, prep, me }: Props) {
           )}
         </Pressable>
       </Link>
+
+      {spentReviewed.length > 0 && (
+        <Link href={{ pathname: '/trips/[id]/money', params: { id: trip.id } }} asChild>
+          <Pressable
+            style={styles.card}
+            accessibilityRole="button"
+            accessibilityLabel="먹은 것과 산 것 후기, 예산 열기">
+            <View style={styles.head}>
+              <Text style={styles.title}>먹은 것 · 산 것 후기</Text>
+              <Text style={[styles.action, { color: theme.accentText }]}>
+                {spentReviewed.length}개 ›
+              </Text>
+            </View>
+            {spentReviewed.slice(0, 5).map(({ expense, reviews }) => (
+              <View key={expense.id} style={styles.reviewRow}>
+                <Text style={styles.reviewName} numberOfLines={1}>
+                  {expense.title}
+                </Text>
+                <Text style={styles.small}>{expenseVerdict(reviews, expense.category)}</Text>
+              </View>
+            ))}
+          </Pressable>
+        </Link>
+      )}
 
       {trip.members.length > 1 && (
         <Link href={{ pathname: '/trips/[id]/money', params: { id: trip.id, tab: 'settle' } }} asChild>

@@ -11,6 +11,13 @@ function isOffline(message: string): boolean {
   return /network|fetch|timed? ?out|offline/i.test(message);
 }
 
+/** 인터넷이 안 돼서 난 오류인지(그러면 폰에 적어 뒀다가 나중에 다시 보낼 수 있다). */
+export function isOfflineError(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || !('message' in error)) return false;
+  const message = String((error as { message: unknown }).message);
+  return message === OFFLINE || isOffline(message);
+}
+
 /**
  * 표를 읽고 쓰다 난 오류. what에는 "여행", "준비", "일정", "예산"처럼 무엇을 하다 났는지 넣는다.
  * 여기서 모르는 오류는 뒤에 원래 말을 붙여 둔다(무슨 일인지 찾아볼 수 있게).
@@ -39,7 +46,11 @@ export function messageOf(error: unknown, fallback: string): string {
 }
 
 /** 로그인(가입 없는 로그인, 이메일 연결)에서 난 오류 */
-export function explainAuthError(error: { code?: string; message: string; status?: number }): Error {
+export function explainAuthError(error: {
+  code?: string;
+  message: string;
+  status?: number;
+}): Error {
   const { code, message } = error;
   if (code === 'anonymous_provider_disabled' || /anonymous sign-ins are disabled/i.test(message)) {
     return new Error(
@@ -54,7 +65,11 @@ export function explainAuthError(error: { code?: string; message: string; status
   if (code === 'otp_expired' || /expired|invalid/i.test(message)) {
     return new Error('코드가 틀렸거나 시간이 지났어요. 코드를 다시 받아 주세요.');
   }
-  if (code === 'otp_disabled' || code === 'user_not_found' || /signups not allowed/i.test(message)) {
+  if (
+    code === 'otp_disabled' ||
+    code === 'user_not_found' ||
+    /signups not allowed/i.test(message)
+  ) {
     return new Error('이 이메일로 연결한 계정을 찾지 못했어요. 주소를 다시 확인해 주세요.');
   }
   if (
@@ -69,7 +84,9 @@ export function explainAuthError(error: { code?: string; message: string; status
     return new Error('이메일 주소를 다시 확인해 주세요.');
   }
   if (code === 'email_provider_disabled') {
-    return new Error('Supabase에서 이메일 로그인이 꺼져 있어요. Authentication > Sign In / Providers에서 Email을 켜 주세요.');
+    return new Error(
+      'Supabase에서 이메일 로그인이 꺼져 있어요. Authentication > Sign In / Providers에서 Email을 켜 주세요.',
+    );
   }
   if (isOffline(message)) return new Error(OFFLINE);
   return new Error(`문제가 생겼어요. 잠시 뒤에 다시 해 주세요. (${message})`);

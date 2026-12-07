@@ -41,7 +41,6 @@ export type PackingItem = {
 
 export type Prep = { todos: Todo[]; items: PackingItem[] };
 
-
 function client() {
   if (!supabase) throw new Error('서버에 연결되지 않았어요');
   return supabase;
@@ -67,7 +66,8 @@ type TodoRow = {
   created_at: string;
 };
 
-const TODO_COLUMNS = 'id, trip_id, title, memo, due_days_before, due_date, assignee_id, done, created_at';
+const TODO_COLUMNS =
+  'id, trip_id, title, memo, due_days_before, due_date, assignee_id, done, created_at';
 
 function toTodo(row: TodoRow): Todo {
   return {
@@ -180,12 +180,14 @@ export async function addPackingItem(
   tripId: string,
   input: { name: string; kind: PackingKind; assigneeId: string | null },
 ): Promise<void> {
-  const { error } = await client().from('packing_items').insert({
-    trip_id: tripId,
-    name: input.name.trim(),
-    kind: input.kind,
-    assignee_id: input.kind === 'one' ? input.assigneeId : null,
-  });
+  const { error } = await client()
+    .from('packing_items')
+    .insert({
+      trip_id: tripId,
+      name: input.name.trim(),
+      kind: input.kind,
+      assignee_id: input.kind === 'one' ? input.assigneeId : null,
+    });
   if (error) throw explain(error);
 }
 
@@ -217,7 +219,9 @@ export async function setPackingChecked(
 ): Promise<void> {
   const db = client();
   if (checked) {
-    const { error } = await db.from('packing_checks').insert({ item_id: item.id, trip_id: item.tripId });
+    const { error } = await db
+      .from('packing_checks')
+      .insert({ item_id: item.id, trip_id: item.tripId });
     // 이미 체크돼 있으면(23505) 그대로 둔다.
     if (error && error.code !== '23505') throw explain(error);
     return;
@@ -267,6 +271,59 @@ export function dueLeftLabel(due: DateKey, today: DateKey): string {
   return `${-left}일 지남`;
 }
 
+/** 기한을 말로: 출발 2달 전 / 12월 11일까지 / 기한 없음 */
+export function dueTitle(todo: Pick<Todo, 'dueDaysBefore' | 'dueDate'>): string {
+  if (todo.dueDaysBefore !== null) {
+    const option = dueOptions.find((o) => o.days === todo.dueDaysBefore);
+    return option ? `출발 ${option.label}` : `출발 ${todo.dueDaysBefore}일 전`;
+  }
+  if (todo.dueDate) return `${monthDay(todo.dueDate)}까지`;
+  return '기한 없음';
+}
+
+/** 홈의 마감 카드에 띄울 할 일 하나 */
+export type Deadline = {
+  todo: Todo;
+  due: DateKey;
+  /** D-6, 오늘까지, 3일 지남 */
+  left: string;
+  /** 출발 2달 전 · 12월 11일까지 / 12월 11일까지 */
+  line: string;
+  overdue: boolean;
+};
+
+/** 마감이 이만큼 안으로 들어온 할 일부터 홈에 알린다. */
+export const DEADLINE_SOON_DAYS = 14;
+
+/**
+ * 아직 안 끝난 할 일 중 마감이 가장 가까운 것 하나. 지난 것이 있으면 가장 오래 지난 것.
+ * tripStarts에는 알릴 여행(지나지 않은 여행)의 출발일만 넣는다. 거기 없는 여행의 할 일은 건너뛴다.
+ */
+export function nearestDeadline(
+  todos: readonly Todo[],
+  tripStarts: ReadonlyMap<string, DateKey | null>,
+  today: DateKey,
+): Deadline | null {
+  let best: { todo: Todo; due: DateKey } | null = null;
+  for (const todo of todos) {
+    if (todo.done || !tripStarts.has(todo.tripId)) continue;
+    const due = todoDueDate(todo, tripStarts.get(todo.tripId) ?? null);
+    if (!due || diffDays(today, due) > DEADLINE_SOON_DAYS) continue;
+    if (!best || due < best.due || (due === best.due && todo.createdAt < best.todo.createdAt)) {
+      best = { todo, due };
+    }
+  }
+  if (!best) return null;
+  const { todo, due } = best;
+  return {
+    todo,
+    due,
+    left: dueLeftLabel(due, today),
+    line: todo.dueDate ? dueTitle(todo) : `${dueTitle(todo)} · ${monthDay(due)}까지`,
+    overdue: due < today,
+  };
+}
+
 export type TodoGroup = {
   key: string;
   /** 출발 2달 전, 12월 11일까지, 기한 없음 */
@@ -284,19 +341,13 @@ export function groupTodos(todos: Todo[], tripStart: DateKey | null, today: Date
 
   for (const todo of todos) {
     const due = todoDueDate(todo, tripStart);
-    let key: string;
-    let title: string;
-    if (todo.dueDaysBefore !== null) {
-      key = `before:${todo.dueDaysBefore}`;
-      const option = dueOptions.find((o) => o.days === todo.dueDaysBefore);
-      title = option ? `출발 ${option.label}` : `출발 ${todo.dueDaysBefore}일 전`;
-    } else if (todo.dueDate) {
-      key = `date:${todo.dueDate}`;
-      title = `${monthDay(todo.dueDate)}까지`;
-    } else {
-      key = 'none';
-      title = '기한 없음';
-    }
+    const title = dueTitle(todo);
+    const key =
+      todo.dueDaysBefore !== null
+        ? `before:${todo.dueDaysBefore}`
+        : todo.dueDate
+          ? `date:${todo.dueDate}`
+          : 'none';
 
     let group = groups.get(key);
     if (!group) {

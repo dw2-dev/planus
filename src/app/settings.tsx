@@ -4,10 +4,26 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-nat
 
 import { ErrorBox, Field, SecondaryButton } from '@/components/form';
 import { confirm } from '@/lib/dialogs';
-import { countAllDocs, deleteAllDocs, docsSupported, isLockOn, setLockOn, unlock } from '@/lib/docs';
+import {
+  countAllDocs,
+  deleteAllDocs,
+  docsSupported,
+  isLockOn,
+  setLockOn,
+  unlock,
+} from '@/lib/docs';
 import { messageOf } from '@/lib/errors';
-import { PEANUT_HELLO_KEY, setPref, usePrefOn } from '@/lib/prefs';
+import {
+  KRW_RATE_KEY,
+  PEANUT_HELLO_KEY,
+  REMINDERS_KEY,
+  setPref,
+  usePrefOn,
+  usePrefValue,
+} from '@/lib/prefs';
+import { disableReminders, enableReminders, remindersSupported } from '@/lib/reminders';
 import { useSession, type SessionState } from '@/lib/session';
+import { firstLetter } from '@/lib/nickname';
 import { NICKNAME_KEY, readLocal, writeLocal } from '@/lib/storage';
 import { useAppTheme } from '@/theme/theme-context';
 import { base, themeKeys, themes } from '@/theme/themes';
@@ -32,8 +48,24 @@ export default function SettingsScreen() {
   const connection = connectionText(session);
   const email = session.status === 'ready' ? session.email : null;
 
-  const [nickname, setNickname] = useState(() => readLocal(NICKNAME_KEY) ?? '');
+  const [nickname, setNickname] = useState(() => firstLetter(readLocal(NICKNAME_KEY)));
   const helloOn = usePrefOn(PEANUT_HELLO_KEY);
+  const krwOn = usePrefOn(KRW_RATE_KEY);
+  const remindersOn = usePrefValue(REMINDERS_KEY) === 'on';
+  const [reminderNote, setReminderNote] = useState<string | null>(null);
+
+  const toggleReminders = async (on: boolean) => {
+    setReminderNote(null);
+    try {
+      if (!on) return await disableReminders();
+      const allowed = await enableReminders();
+      if (!allowed) {
+        setReminderNote('폰 설정에서 planus의 알림을 허용한 뒤 다시 켜 주세요.');
+      }
+    } catch {
+      setReminderNote('알림을 켜지 못했어요. 다시 해 주세요.');
+    }
+  };
 
   const [lockOn, setLock] = useState(isLockOn);
   const [docCount, setDocCount] = useState(0);
@@ -123,14 +155,16 @@ export default function SettingsScreen() {
 
       <View style={styles.card}>
         <Field
-          label="닉네임"
+          label="닉네임 (한 글자)"
           value={nickname}
           onChangeText={saveNickname}
-          placeholder="메이트에게 보일 이름"
-          maxLength={12}
+          placeholder="하"
+          maxLength={1}
+          selectTextOnFocus
         />
         <Text style={styles.detail}>
-          새 여행을 만들거나 초대받을 때 미리 채워져요. 이미 들어가 있는 여행의 이름은 바뀌지 않아요.
+          새 여행을 만들거나 초대받을 때 미리 채워져요. 이미 들어가 있는 여행의 이름은 바뀌지
+          않아요. 같은 여행에서는 메이트끼리 다른 글자를 써야 해요.
         </Text>
       </View>
 
@@ -145,6 +179,41 @@ export default function SettingsScreen() {
             onValueChange={(on) => setPref(PEANUT_HELLO_KEY, on ? 'on' : 'off')}
             trackColor={{ true: theme.accent }}
             accessibilityLabel="피넛 인사말"
+          />
+        </View>
+
+        <View style={[styles.toggle, styles.divided]}>
+          <View style={styles.toggleText}>
+            <Text style={styles.cardTitle}>마감 알림</Text>
+            <Text style={styles.detail}>
+              {!remindersSupported
+                ? '폰 앱에서만 쓸 수 있어요'
+                : (reminderNote ??
+                  '할 일 마감 전날과 당일, 출발 전날 아침 9시에 알려 줘요. 알림은 이 폰 안에서만 예약돼요.')}
+            </Text>
+          </View>
+          <Switch
+            value={remindersSupported && remindersOn}
+            onValueChange={toggleReminders}
+            disabled={!remindersSupported}
+            trackColor={{ true: theme.accent }}
+            accessibilityLabel="마감 알림"
+          />
+        </View>
+
+        <View style={[styles.toggle, styles.divided]}>
+          <View style={styles.toggleText}>
+            <Text style={styles.cardTitle}>원화로도 보기</Text>
+            <Text style={styles.detail}>
+              예산에서 여행지 돈 옆에 원화 어림을 보여 줘요. 환율 표를 받아 올 때 내 정보나 금액은
+              보내지 않아요.
+            </Text>
+          </View>
+          <Switch
+            value={krwOn}
+            onValueChange={(on) => setPref(KRW_RATE_KEY, on ? 'on' : 'off')}
+            trackColor={{ true: theme.accent }}
+            accessibilityLabel="원화로도 보기"
           />
         </View>
 
@@ -188,9 +257,7 @@ export default function SettingsScreen() {
             </Text>
           </View>
           <Text style={styles.detail}>
-            {email
-              ? email
-              : '이메일을 연결하면 폰을 바꿔도 여행이 이어져요. 비밀번호는 없어요.'}
+            {email ? email : '이메일을 연결하면 폰을 바꿔도 여행이 이어져요. 비밀번호는 없어요.'}
           </Text>
         </Pressable>
       </Link>

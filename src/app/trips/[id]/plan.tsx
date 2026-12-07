@@ -7,6 +7,7 @@ import { TripMissing } from '@/components/empty-state';
 import { ErrorBox } from '@/components/form';
 import { PlaceList } from '@/components/place-list';
 import { Timeline } from '@/components/timeline';
+import { TripTabs } from '@/components/trip-tabs';
 import { diffDays, todayKey } from '@/lib/dates';
 import { dayCount, setPlanBActive } from '@/lib/itinerary';
 import { patchPlan, planChanged, usePlan } from '@/lib/use-plan';
@@ -23,18 +24,23 @@ export default function PlanScreen() {
   const { trip, me, loaded: tripLoaded } = useTrip(params.id);
   const plan = usePlan(params.id);
   const [tab, setTab] = useState<Tab>(params.tab === 'places' ? 'places' : 'timeline');
-  const [picked, setPicked] = useState<number | null>(params.day ? Number(params.day) || null : null);
+  const [picked, setPicked] = useState<number | null>(
+    params.day ? Number(params.day) || null : null,
+  );
+  // 날짜를 못 정한 여행에서 내가 열어 본 가장 뒤의 날. 아직 비어 있는 날도 탭으로 남겨 둔다.
+  const [reach, setReach] = useState(Number(params.day) || 0);
   const [error, setError] = useState<string | null>(null);
+
+  const changeDay = (next: number) => {
+    setPicked(next);
+    setReach((current) => Math.max(current, next));
+  };
 
   if (!trip || !me) {
     return (
       <View style={[styles.center, { backgroundColor: theme.background }]}>
         <Stack.Screen options={{ title: '일정' }} />
-        {tripLoaded ? (
-          <TripMissing />
-        ) : (
-          <ActivityIndicator color={theme.accentText} />
-        )}
+        {tripLoaded ? <TripMissing /> : <ActivityIndicator color={theme.accentText} />}
       </View>
     );
   }
@@ -64,56 +70,62 @@ export default function PlanScreen() {
   };
 
   return (
-    <ScrollView
-      style={{ backgroundColor: theme.background }}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled">
-      <Stack.Screen options={{ title: '일정' }} />
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled">
+        <Stack.Screen options={{ title: '일정' }} />
 
-      <Text style={styles.tripName} numberOfLines={1}>
-        {trip.name}
-      </Text>
-
-      <Segmented<Tab>
-        options={[
-          { key: 'timeline', label: '타임라인' },
-          { key: 'places', label: `가고 싶은 곳 ${plan.places.length}` },
-        ]}
-        value={tab}
-        onChange={setTab}
-      />
-
-      <ErrorBox message={error ?? (plan.status === 'error' ? plan.error : null)} />
-
-      {!plan.loaded && plan.status !== 'error' ? (
-        <View style={styles.waiting}>
-          <ActivityIndicator color={theme.accentText} />
-        </View>
-      ) : tab === 'timeline' ? (
-        <Timeline
-          trip={trip}
-          plan={plan}
-          me={me}
-          day={day}
-          onChangeDay={setPicked}
-          onSetPlanB={setPlanB}
-        />
-      ) : (
-        <PlaceList trip={trip} plan={plan} canEdit={me.canEdit} />
-      )}
-
-      {!me.canEdit && (
-        <Text style={styles.readOnly}>
-          보기만 할 수 있는 여행이에요. 다녀온 곳의 내 후기는 남길 수 있어요.
+        <Text style={styles.tripName} numberOfLines={1}>
+          {trip.name}
         </Text>
-      )}
-    </ScrollView>
+
+        <Segmented<Tab>
+          options={[
+            { key: 'timeline', label: '타임라인' },
+            { key: 'places', label: `가고 싶은 곳 ${plan.places.length}` },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
+
+        <ErrorBox message={error ?? (plan.status === 'error' ? plan.error : null)} />
+
+        {!plan.loaded && plan.status !== 'error' ? (
+          <View style={styles.waiting}>
+            <ActivityIndicator color={theme.accentText} />
+          </View>
+        ) : tab === 'timeline' ? (
+          <Timeline
+            trip={trip}
+            plan={plan}
+            me={me}
+            day={day}
+            openDays={reach}
+            onChangeDay={changeDay}
+            onSetPlanB={setPlanB}
+          />
+        ) : (
+          <PlaceList trip={trip} plan={plan} canEdit={me.canEdit} />
+        )}
+
+        {!me.canEdit && (
+          <Text style={styles.readOnly}>
+            보기만 할 수 있는 여행이에요. 다녀온 곳의 내 후기는 남길 수 있어요.
+          </Text>
+        )}
+      </ScrollView>
+      <TripTabs trip={trip} current="plan" />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   missing: { fontSize: 15, color: base.sub },
+  screen: { flex: 1 },
+  scroll: { flex: 1 },
   content: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 32, gap: 12 },
   tripName: { fontSize: 13, color: base.sub },
   waiting: { paddingVertical: 40, alignItems: 'center' },

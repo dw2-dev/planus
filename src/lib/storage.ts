@@ -20,5 +20,13 @@ export function writeLocal(key: string, value: string): void {
   }
 }
 
+export function removeLocal(key: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
+  } catch {
+    // 못 지워도 앱은 계속 쓸 수 있어야 한다.
+  }
+}
+
 /** 지난번에 쓴 내 이름. 새 여행을 만들거나 참여할 때 미리 채워 준다. */
 export const NICKNAME_KEY = 'planus.nickname';

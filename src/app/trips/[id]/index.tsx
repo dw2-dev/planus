@@ -1,11 +1,14 @@
 import { Link, Stack, useLocalSearchParams } from 'expo-router';
+import { useEffect } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
+import { DatePollCard } from '@/components/date-poll-card';
 import { TripMissing } from '@/components/empty-state';
 import { ErrorBox } from '@/components/form';
 import { RecapPanel } from '@/components/recap-panel';
 import { TodayPanel } from '@/components/today-panel';
+import { TripTabs } from '@/components/trip-tabs';
 import {
   ddayLabel,
   formatDate,
@@ -27,6 +30,7 @@ import {
   totalSpent,
 } from '@/lib/money';
 import { dueLeftLabel, myPacking, todoDueDate, todoProgress, type Todo } from '@/lib/prep';
+import { markMatesSeen } from '@/lib/seen-mates';
 import { memberNames, type Trip } from '@/lib/trips';
 import { useMoney, type MoneyState } from '@/lib/use-money';
 import { usePlan, type PlanState } from '@/lib/use-plan';
@@ -48,6 +52,7 @@ function longDateLine(start: DateKey, end: DateKey): string {
 /**
  * 여행 개요(시안 04). 날짜와 메이트, 그리고 준비·일정·예산이 어디까지 됐는지 보여 준다.
  * 여행 중에는 맨 위에 "오늘"(시안 19)이, 다녀온 뒤에는 "돌아보기"(시안 21)가 먼저 나온다.
+ * 날짜를 못 정한 여행은 맨 위에 달력을 두고, 메이트마다 되는 날을 골라 겹치는 날로 정하게 한다.
  */
 export default function TripScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -57,6 +62,11 @@ export default function TripScreen() {
   const plan = usePlan(id);
   const money = useMoney(id);
   const today = todayKey();
+
+  // 여행을 열면 새로 들어온 메이트를 본 것으로 친다(홈의 피넛 인사말이 더 알리지 않게).
+  useEffect(() => {
+    if (trip) markMatesSeen(trip);
+  }, [trip]);
 
   if (!trip) {
     return (
@@ -76,85 +86,73 @@ export default function TripScreen() {
   const phase = tripPhase(trip.startDate, trip.endDate, today);
 
   return (
-    <ScrollView
-      style={{ backgroundColor: theme.background }}
-      contentContainerStyle={styles.content}>
-      <Stack.Screen
-        options={{
-          title: '여행',
-          headerRight: me?.canEdit
-            ? () => (
-                <Link href={{ pathname: '/trips/[id]/edit', params: { id: trip.id } }} asChild>
-                  <Pressable style={styles.headerLink} accessibilityRole="button">
-                    <Text style={[styles.headerLinkLabel, { color: theme.accentText }]}>
-                      여행 수정
-                    </Text>
-                  </Pressable>
-                </Link>
-              )
-            : undefined,
-        }}
-      />
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+        <Stack.Screen
+          options={{
+            title: '여행',
+            headerRight: me?.canEdit
+              ? () => (
+                  <Link href={{ pathname: '/trips/[id]/edit', params: { id: trip.id } }} asChild>
+                    <Pressable style={styles.headerLink} accessibilityRole="button">
+                      <Text style={[styles.headerLinkLabel, { color: theme.accentText }]}>
+                        여행 수정
+                      </Text>
+                    </Pressable>
+                  </Link>
+                )
+              : undefined,
+          }}
+        />
 
-      <View style={styles.top}>
-        <View style={styles.topText}>
-          <Text style={styles.name} accessibilityRole="header">
-            {trip.name}
-          </Text>
-          <Text style={styles.dates}>
-            {trip.startDate && trip.endDate
-              ? longDateLine(trip.startDate, trip.endDate)
-              : '날짜 정하는 중'}
-          </Text>
-          {!!trip.place && <Text style={styles.dates}>{trip.place}</Text>}
-        </View>
-        <View style={[styles.badge, { backgroundColor: trip.color }]}>
-          <Text style={styles.badgeLabel}>{ddayLabel(trip.startDate, trip.endDate, today)}</Text>
-        </View>
-      </View>
-
-      <Link href={{ pathname: '/trips/[id]/mates', params: { id: trip.id } }} asChild>
-        <Pressable style={styles.mates} accessibilityRole="button">
-          <View style={styles.avatars}>
-            {trip.members.slice(0, 4).map((member, index) => (
-              <View key={member.userId} style={[styles.avatarRing, index > 0 && styles.overlap]}>
-                <Avatar name={member.nickname} size={32} />
-              </View>
-            ))}
+        <View style={styles.top}>
+          <View style={styles.topText}>
+            <Text style={styles.name} accessibilityRole="header">
+              {trip.name}
+            </Text>
+            <Text style={styles.dates}>
+              {trip.startDate && trip.endDate
+                ? longDateLine(trip.startDate, trip.endDate)
+                : '날짜 정하는 중'}
+            </Text>
+            {!!trip.place && <Text style={styles.dates}>{trip.place}</Text>}
           </View>
-          <Text style={styles.matesLabel} numberOfLines={1}>
-            {memberNames(trip)}
-          </Text>
-          <Text style={[styles.matesAction, { color: theme.accentText }]}>메이트 초대 ›</Text>
-        </Pressable>
-      </Link>
+          <View style={[styles.badge, { backgroundColor: trip.color }]}>
+            <Text style={styles.badgeLabel}>{ddayLabel(trip.startDate, trip.endDate, today)}</Text>
+          </View>
+        </View>
 
-      {me && phase === 'ongoing' && <TodayPanel trip={trip} plan={plan} money={money} me={me} />}
-      {me && phase === 'past' && (
-        <RecapPanel trip={trip} plan={plan} money={money} prep={prep} me={me} />
-      )}
+        {phase === 'undated' && <DatePollCard trip={trip} myId={me?.userId} />}
 
-      <PrepCard tripId={trip.id} tripStart={trip.startDate} prep={prep} myId={me?.userId} />
-
-      <PlanCard trip={trip} plan={plan} />
-
-      <MoneyCard trip={trip} money={money} myId={me?.userId} />
-
-      <View style={styles.more}>
-        <Link href={{ pathname: '/trips/[id]/docs', params: { id: trip.id } }} asChild>
-          <Pressable style={styles.moreItem} accessibilityRole="button" accessibilityLabel="서류 열기">
-            <Text style={styles.cardTitle}>서류</Text>
-            <Text style={styles.prepLabel}>항공권, 바우처 · 내 폰에만 저장</Text>
+        <Link href={{ pathname: '/trips/[id]/mates', params: { id: trip.id } }} asChild>
+          <Pressable style={styles.mates} accessibilityRole="button">
+            <View style={styles.avatars}>
+              {trip.members.slice(0, 4).map((member, index) => (
+                <View key={member.userId} style={[styles.avatarRing, index > 0 && styles.overlap]}>
+                  <Avatar name={member.nickname} size={32} />
+                </View>
+              ))}
+            </View>
+            <Text style={styles.matesLabel} numberOfLines={1}>
+              {memberNames(trip)}
+            </Text>
+            <Text style={[styles.matesAction, { color: theme.accentText }]}>메이트 초대 ›</Text>
           </Pressable>
         </Link>
-        <Link href={{ pathname: '/trips/[id]/phrases', params: { id: trip.id } }} asChild>
-          <Pressable style={styles.moreItem} accessibilityRole="button" accessibilityLabel="회화 열기">
-            <Text style={styles.cardTitle}>회화</Text>
-            <Text style={styles.prepLabel}>보여 주는 기본 문장</Text>
-          </Pressable>
-        </Link>
-      </View>
-    </ScrollView>
+
+        {me && phase === 'ongoing' && <TodayPanel trip={trip} plan={plan} money={money} me={me} />}
+        {me && phase === 'past' && (
+          <RecapPanel trip={trip} plan={plan} money={money} prep={prep} me={me} />
+        )}
+
+        <PrepCard tripId={trip.id} tripStart={trip.startDate} prep={prep} myId={me?.userId} />
+
+        <PlanCard trip={trip} plan={plan} />
+
+        <MoneyCard trip={trip} money={money} myId={me?.userId} />
+      </ScrollView>
+      <TripTabs trip={trip} current="home" />
+    </View>
   );
 }
 
@@ -272,7 +270,15 @@ function PlanCard({ trip, plan }: { trip: Trip; plan: PlanState }) {
 }
 
 /** 쓴 돈과 남은 돈, 그리고 주고받을 돈이 남았는지 보여 준다. */
-function MoneyCard({ trip, money, myId }: { trip: Trip; money: MoneyState; myId: string | undefined }) {
+function MoneyCard({
+  trip,
+  money,
+  myId,
+}: {
+  trip: Trip;
+  money: MoneyState;
+  myId: string | undefined;
+}) {
   const { theme } = useAppTheme();
   const code = trip.currency;
   const decimals = currencyOf(code).decimals;
@@ -352,6 +358,8 @@ const styles = StyleSheet.create({
   prepLabel: { fontSize: 12, color: base.sub },
   prepLine: { fontSize: 13, color: base.sub },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 4 },
+  screen: { flex: 1 },
+  scroll: { flex: 1 },
   content: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 24, gap: 12 },
   headerLink: { minHeight: 44, paddingHorizontal: 8, justifyContent: 'center' },
   headerLinkLabel: { fontSize: 14, fontWeight: '500' },
@@ -378,16 +386,5 @@ const styles = StyleSheet.create({
   matesLabel: { flex: 1, minWidth: 0, fontSize: 14, color: base.ink },
   matesAction: { fontSize: 13, fontWeight: '500' },
   card: { backgroundColor: base.card, borderRadius: 20, padding: 16, gap: 10 },
-  more: { flexDirection: 'row', gap: 12 },
-  moreItem: {
-    flex: 1,
-    minHeight: 72,
-    justifyContent: 'center',
-    backgroundColor: base.card,
-    borderRadius: 20,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    gap: 3,
-  },
   cardTitle: { fontSize: 15, fontWeight: '700', color: base.ink },
 });

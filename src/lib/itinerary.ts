@@ -31,6 +31,8 @@ export type Stop = {
   arriveTime: string | null;
   stayMinutes: number | null;
   timeFixed: boolean;
+  /** 여행 날짜가 옮겨져서 예약 날짜를 다시 봐야 한다(시간 고정 일정에만 서버가 붙인다) */
+  dateCheck: boolean;
   memo: string;
   /** 다음 장소까지 */
   nextMode: MoveMode | null;
@@ -40,7 +42,14 @@ export type Stop = {
 
 export type StopInput = Pick<
   Stop,
-  'placeId' | 'day' | 'arriveTime' | 'stayMinutes' | 'timeFixed' | 'memo' | 'nextMode' | 'nextMinutes'
+  | 'placeId'
+  | 'day'
+  | 'arriveTime'
+  | 'stayMinutes'
+  | 'timeFixed'
+  | 'memo'
+  | 'nextMode'
+  | 'nextMinutes'
 >;
 
 export type PlanB = { stopId: string; placeId: string; active: boolean };
@@ -62,7 +71,6 @@ export const emptyPlan: Plan = { places: [], stops: [], planBs: [], reviews: [] 
 // ---------------------------------------------------------------------------
 // 서버
 // ---------------------------------------------------------------------------
-
 
 function client() {
   if (!supabase) throw new Error('서버에 연결되지 않았어요');
@@ -96,11 +104,28 @@ type StopRow = {
   arrive_time: string | null;
   stay_minutes: number | null;
   time_fixed: boolean;
+  /** 나중에 더한 칸이라 서버에 아직 없을 수 있다 */
+  date_check?: boolean;
   memo: string;
   next_mode: MoveMode | null;
   next_minutes: number | null;
   created_at: string;
 };
+
+const STOP_COLUMNS =
+  'id, trip_id, place_id, day, arrive_time, stay_minutes, time_fixed, memo, next_mode, next_minutes, created_at';
+
+/** 일정을 읽는다. date_check 칸이 서버에 아직 없으면(SQL을 덜 실행했으면) 그 칸 없이 다시 읽는다. */
+async function fetchStops(tripId: string) {
+  const db = client();
+  const first = await db
+    .from('stops')
+    .select(`${STOP_COLUMNS}, date_check`)
+    .eq('trip_id', tripId)
+    .order('created_at');
+  if (first.error?.code !== '42703') return first;
+  return db.from('stops').select(STOP_COLUMNS).eq('trip_id', tripId).order('created_at');
+}
 
 export async function fetchPlan(tripId: string): Promise<Plan> {
   const db = client();
@@ -110,15 +135,12 @@ export async function fetchPlan(tripId: string): Promise<Plan> {
       .select('id, trip_id, name, category, area, hours_note, closed_days, created_at')
       .eq('trip_id', tripId)
       .order('created_at'),
-    db
-      .from('stops')
-      .select(
-        'id, trip_id, place_id, day, arrive_time, stay_minutes, time_fixed, memo, next_mode, next_minutes, created_at',
-      )
-      .eq('trip_id', tripId)
-      .order('created_at'),
+    fetchStops(tripId),
     db.from('plan_bs').select('stop_id, place_id, active').eq('trip_id', tripId),
-    db.from('reviews').select('stop_id, user_id, rating, comment, updated_at').eq('trip_id', tripId),
+    db
+      .from('reviews')
+      .select('stop_id, user_id, rating, comment, updated_at')
+      .eq('trip_id', tripId),
   ]);
   if (places.error) throw explain(places.error);
   if (stops.error) throw explain(stops.error);
@@ -145,16 +167,19 @@ export async function fetchPlan(tripId: string): Promise<Plan> {
       arriveTime: row.arrive_time ? row.arrive_time.slice(0, 5) : null,
       stayMinutes: row.stay_minutes,
       timeFixed: row.time_fixed,
+      dateCheck: row.time_fixed && row.date_check === true,
       memo: row.memo,
       nextMode: row.next_mode,
       nextMinutes: row.next_minutes,
       createdAt: row.created_at,
     })),
-    planBs: (planBs.data as { stop_id: string; place_id: string; active: boolean }[]).map((row) => ({
-      stopId: row.stop_id,
-      placeId: row.place_id,
-      active: row.active,
-    })),
+    planBs: (planBs.data as { stop_id: string; place_id: string; active: boolean }[]).map(
+      (row) => ({
+        stopId: row.stop_id,
+        placeId: row.place_id,
+        active: row.active,
+      }),
+    ),
     reviews: (
       reviews.data as {
         stop_id: string;
@@ -238,6 +263,17 @@ export async function updateStop(id: string, input: StopInput): Promise<void> {
   const { data, error } = await client()
     .from('stops')
     .update(stopColumns(input))
+    .eq('id', id)
+    .select('id');
+  if (error) throw explain(error);
+  if (!data || data.length === 0) throw new Error(READ_ONLY);
+}
+
+/** "날짜 확인" 표시를 끈다(예약 날짜를 확인했다는 뜻). */
+export async function confirmStopDate(id: string): Promise<void> {
+  const { data, error } = await client()
+    .from('stops')
+    .update({ date_check: false })
     .eq('id', id)
     .select('id');
   if (error) throw explain(error);
@@ -385,6 +421,21 @@ export function parseTimeInput(text: string): string | null {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+/**
+ * 사람이 적은 머무는 시간을 분으로. '150', '2:30', '2시간 30분', '2시간', '40분' 모두 받는다.
+ * 못 읽거나 하루(1440분)를 넘으면 null
+ */
+export function parseDuration(text: string): number | null {
+  const cleaned = text.replace(/\s/g, '');
+  let minutes: number | null = null;
+  const colon = /^(\d{1,2}):(\d{1,2})$/.exec(cleaned);
+  const words = /^(?:(\d{1,2})시간)?(?:(\d{1,4})분?)?$/.exec(cleaned);
+  if (colon) minutes = Number(colon[1]) * 60 + Number(colon[2]);
+  else if (cleaned && words) minutes = Number(words[1] ?? 0) * 60 + Number(words[2] ?? 0);
+  if (minutes === null || minutes < 1 || minutes > 1440) return null;
+  return minutes;
+}
+
 /** 90 → '1시간 30분' */
 export function formatDuration(minutes: number): string {
   const h = Math.floor(minutes / 60);
@@ -394,7 +445,14 @@ export function formatDuration(minutes: number): string {
   return `${h}시간 ${m}분`;
 }
 
-/** 일정 화면에 보일 날 수. 날짜를 안 정한 여행은 넣어 둔 마지막 날 다음 날까지 보여 준다. */
+/** 날짜를 안 정한 여행에서 미리 짤 수 있는 날 수의 한도 */
+export const MAX_PLAN_DAYS = 60;
+
+/**
+ * 일정에 있는 날 수.
+ * 날짜를 안 정한 여행은 일정을 넣어 둔 마지막 날까지만 센다. 아무것도 안 넣었으면 0이라
+ * 타임라인이 비어 있고, 짜고 싶은 사람이 1일차부터 직접 연다(빈 날을 미리 만들어 두지 않는다).
+ */
 export function dayCount(
   trip: { startDate: DateKey | null; endDate: DateKey | null },
   stops: Stop[],
@@ -403,7 +461,7 @@ export function dayCount(
     return diffDays(trip.startDate, trip.endDate) + 1;
   }
   const last = stops.reduce((max, stop) => Math.max(max, stop.day), 0);
-  return Math.min(Math.max(last + 1, 3), 60);
+  return Math.min(last, MAX_PLAN_DAYS);
 }
 
 /** 그 일차의 날짜. 날짜를 안 정한 여행은 null */

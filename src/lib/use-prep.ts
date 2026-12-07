@@ -1,10 +1,11 @@
 /** 한 여행의 준비(할 일과 짐)를 화면들이 함께 쓴다. 틀은 trip-store에 있다. */
+import { overlayPrep } from '@/lib/outbox';
 import { fetchPrep, type Prep } from '@/lib/prep';
 import { createTripStore, type Loadable } from '@/lib/trip-store';
 
 export type PrepState = Loadable<Prep>;
 
-const store = createTripStore<Prep>('prep', fetchPrep, { todos: [], items: [] });
+const store = createTripStore<Prep>('prep', fetchPrep, { todos: [], items: [] }, overlayPrep);
 
 export const refreshPrep = store.refresh;
 

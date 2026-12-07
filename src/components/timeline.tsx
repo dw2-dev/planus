@@ -9,6 +9,7 @@ import {
   dayCount,
   dayDate,
   daySummary,
+  MAX_PLAN_DAYS,
   formatDuration,
   moveLabel,
   ratingLabel,
@@ -28,16 +29,52 @@ type Props = {
   plan: Plan;
   me: Member;
   day: number;
+  /** 날짜를 못 정한 여행에서 내가 열어 둔 날 수(아직 아무것도 안 넣은 날 포함) */
+  openDays?: number;
   onChangeDay: (day: number) => void;
   /** 하루를 플랜 B로 바꾸거나(true) 되돌린다(false) */
   onSetPlanB: (stopIds: string[], active: boolean) => void;
 };
 
 /** 하루 타임라인(시안 07, 08, 17). 날을 고르고, 그 날 갈 곳을 시각 순으로 본다. */
-export function Timeline({ trip, plan, me, day, onChangeDay, onSetPlanB }: Props) {
+export function Timeline({ trip, plan, me, day, openDays = 0, onChangeDay, onSetPlanB }: Props) {
   const { theme } = useAppTheme();
   const today = todayKey();
-  const days = dayCount(trip, plan.stops);
+  // 날짜를 못 정한 여행은 빈 날을 미리 만들어 두지 않는다. 처음에는 비어 있고,
+  // 짜고 싶으면 1일차부터 직접 열어서 넣는다. 넣어 둔 날과 지금 열어 둔 날까지만 보인다.
+  const undated = !trip.startDate || !trip.endDate;
+  const filled = dayCount(trip, plan.stops);
+  const days = undated ? Math.min(Math.max(filled, openDays), MAX_PLAN_DAYS) : filled;
+
+  if (days === 0) {
+    return (
+      <View style={styles.wrap}>
+        <View style={styles.empty}>
+          <Text style={styles.emptyTitle}>아직 짜 둔 일정이 없어요</Text>
+          <Text style={styles.emptyText}>
+            {me.canEdit
+              ? '날짜를 못 정해도 1일차, 2일차로 미리 짜 둘 수 있어요. 날짜를 정하면 1일차가 가는 날이 돼요.'
+              : '함께 편집하는 메이트가 일정을 짜면 여기에 보여요.'}
+          </Text>
+        </View>
+        {me.canEdit && (
+          <Pressable
+            style={styles.add}
+            onPress={() => onChangeDay(1)}
+            accessibilityRole="button"
+            accessibilityLabel="1일차부터 짜기">
+            <Text style={[styles.addLabel, { color: theme.accentText }]}>1일차부터 짜기</Text>
+          </Pressable>
+        )}
+        <Link href={{ pathname: '/trips/[id]/dates', params: { id: trip.id } }} asChild>
+          <Pressable style={styles.add} accessibilityRole="button" accessibilityLabel="날짜 정하기">
+            <Text style={[styles.addLabel, { color: theme.accentText }]}>날짜 정하기</Text>
+          </Pressable>
+        </Link>
+      </View>
+    );
+  }
+
   const shownDay = Math.min(Math.max(day, 1), days);
   const date = dayDate(trip, shownDay);
   const stops = stopsOfDay(plan.stops, shownDay);
@@ -84,6 +121,16 @@ export function Timeline({ trip, plan, me, day, onChangeDay, onSetPlanB }: Props
             </Pressable>
           );
         })}
+        {undated && me.canEdit && days < MAX_PLAN_DAYS && (
+          <Pressable
+            style={[styles.day, styles.dayMore]}
+            onPress={() => onChangeDay(days + 1)}
+            accessibilityRole="button"
+            accessibilityLabel={`${days + 1}일차 더하기`}>
+            <Text style={[styles.dayLabel, { color: theme.accentText }]}>+ 날 추가</Text>
+            <Text style={styles.daySub}>{days + 1}일차</Text>
+          </Pressable>
+        )}
       </ScrollView>
 
       <View style={styles.head}>
@@ -144,6 +191,12 @@ export function Timeline({ trip, plan, me, day, onChangeDay, onSetPlanB }: Props
         />
       ))}
 
+      {undated && (
+        <Text style={styles.undatedNote}>
+          날짜를 못 정한 여행이에요. 날짜를 정하면 1일차가 가는 날이 돼요.
+        </Text>
+      )}
+
       {me.canEdit && (
         <Link
           href={{ pathname: '/trips/[id]/stop', params: { id: trip.id, day: String(shownDay) } }}
@@ -192,6 +245,11 @@ function StopCard({ trip, plan, me, stop, next, warning, visited }: CardProps) {
           {stop.timeFixed && (
             <View style={styles.pill}>
               <Text style={styles.pillLabel}>시간 고정</Text>
+            </View>
+          )}
+          {stop.dateCheck && (
+            <View style={[styles.pill, { backgroundColor: base.warningTint }]}>
+              <Text style={[styles.pillLabel, { color: base.warning }]}>날짜 확인</Text>
             </View>
           )}
           {shown.swapped && (
@@ -307,7 +365,9 @@ const styles = StyleSheet.create({
   planBNote: { fontSize: 12, color: base.sub, paddingHorizontal: 4 },
   empty: { backgroundColor: base.card, borderRadius: 20, padding: 16, gap: 2 },
   emptyTitle: { fontSize: 15, fontWeight: '700', color: base.ink },
-  emptyText: { fontSize: 13, color: base.sub },
+  emptyText: { fontSize: 13, lineHeight: 19, color: base.sub },
+  undatedNote: { fontSize: 12, color: base.sub, textAlign: 'center' },
+  dayMore: { borderStyle: 'dashed' },
   card: { backgroundColor: base.card, borderRadius: 20, paddingHorizontal: 14 },
   row: { flexDirection: 'row', gap: 12, minHeight: 56, paddingVertical: 12 },
   time: { width: 46, fontSize: 15, fontWeight: '700', color: base.ink },

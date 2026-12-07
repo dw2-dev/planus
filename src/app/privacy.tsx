@@ -7,8 +7,9 @@ const sections: { title: string; lines: string[] }[] = [
   {
     title: '서버에 저장하는 것',
     lines: [
-      '여행마다 내가 적은 닉네임',
-      '여행 내용: 이름, 날짜, 할 일, 짐, 일정, 후기, 지출, 정산',
+      '여행마다 내가 적은 닉네임(한 글자)',
+      '여행 내용: 이름, 여행지와 나라, 날짜, 할 일, 짐, 일정, 일정과 지출에 남긴 후기, 지출, 정산, 공금에 누가 얼마 넣었는지',
+      '날짜를 정하기 전에 내가 갈 수 있다고 고른 날짜. 날짜만 저장하고 이유는 적지 않아요.',
       '이메일 주소: 설정에서 계정에 연결한 사람만',
       '사용자를 구별하는 무작위 번호. 이름이나 전화번호와 이어져 있지 않아요.',
     ],
@@ -17,7 +18,10 @@ const sections: { title: string; lines: string[] }[] = [
     title: '이 폰에만 저장하는 것',
     lines: [
       '서류 보관함의 파일, 서류 이름, 메모. 서버로 보내지 않아요.',
-      '테마 색, 기본 닉네임, 회화에서 고른 말, 잠금 설정',
+      '테마 색, 기본 닉네임, 회화에서 고른 말과 내가 적은 문장, 잠금 설정',
+      '지도 탭에 직접 더한 "다녀온 나라". 서버로 보내지 않아요.',
+      '인터넷이 없을 때 보여 주려고 받아 둔 내 여행 내용. 로그아웃하거나 계정을 지우면 같이 지워요.',
+      '마감 알림. 이 폰 안에서만 예약하고, 알림을 보내려고 서버에 기기 정보를 올리지 않아요.',
       '로그인 정보. 폰의 보안 저장소에 둬요.',
     ],
   },
@@ -35,6 +39,7 @@ const sections: { title: string; lines: string[] }[] = [
     lines: [
       '서버는 Supabase의 데이터베이스를 써요. 확인 코드 메일도 Supabase를 거쳐 나가요.',
       '폰과 서버 사이는 암호화된 연결(HTTPS)로 오가요.',
+      '원화 어림에 쓰는 환율 표는 open.er-api.com에서 받아요. 요청에는 내 정보나 여행, 금액이 들어가지 않고, 설정에서 끌 수 있어요.',
     ],
   },
   {
@@ -56,7 +61,9 @@ export default function PrivacyScreen() {
   const { theme } = useAppTheme();
 
   return (
-    <ScrollView style={{ backgroundColor: theme.background }} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={{ backgroundColor: theme.background }}
+      contentContainerStyle={styles.content}>
       <Text style={styles.lead}>
         planus는 가입 없이 쓸 수 있고, 꼭 필요한 것만 저장해요. 아래가 전부예요.
       </Text>

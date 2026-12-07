@@ -1,10 +1,11 @@
 /** 한 여행의 돈(가진 돈, 지출, 정산, 사고 싶은 것)을 화면들이 함께 쓴다. 틀은 trip-store에 있다. */
 import { emptyMoney, fetchMoney, type Money } from '@/lib/money';
+import { overlayMoney } from '@/lib/outbox';
 import { createTripStore, type Loadable } from '@/lib/trip-store';
 
 export type MoneyState = Loadable<Money>;
 
-const store = createTripStore<Money>('money', fetchMoney, emptyMoney);
+const store = createTripStore<Money>('money', fetchMoney, emptyMoney, overlayMoney);
 
 export const refreshMoney = store.refresh;
 

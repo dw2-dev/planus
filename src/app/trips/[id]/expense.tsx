@@ -29,6 +29,8 @@ import {
   type ExpenseCategory,
   type Fund,
 } from '@/lib/money';
+import { sendOrQueue } from '@/lib/outbox';
+import { approxKrw, useKrwRate } from '@/lib/rates';
 import type { Member, Trip } from '@/lib/trips';
 import { moneyChanged, useMoney } from '@/lib/use-money';
 import { useTrip } from '@/lib/use-trips';
@@ -109,13 +111,23 @@ function ExpenseForm({ trip, me, funds, initial, onDone }: FormProps) {
   const shared = funds.filter((f) => f.ownerId === null);
   const mine = funds.filter((f) => f.ownerId === me.userId);
   for (const fund of shared) {
-    sources.push({ key: `f:${fund.id}`, label: `공금 ${fund.label}`, fundId: fund.id, payerId: null });
+    sources.push({
+      key: `f:${fund.id}`,
+      label: `공금 ${fund.label}`,
+      fundId: fund.id,
+      payerId: null,
+    });
   }
   if (shared.length === 0 && trip.moneyMode === 'pool') {
     sources.push({ key: 'pool', label: '공금', fundId: null, payerId: null });
   }
   for (const fund of mine) {
-    sources.push({ key: `f:${fund.id}`, label: `내 ${fund.label}`, fundId: fund.id, payerId: me.userId });
+    sources.push({
+      key: `f:${fund.id}`,
+      label: `내 ${fund.label}`,
+      fundId: fund.id,
+      payerId: me.userId,
+    });
   }
   if (mine.length === 0) {
     sources.push({ key: `p:${me.userId}`, label: '내 돈', fundId: null, payerId: me.userId });
@@ -166,8 +178,11 @@ function ExpenseForm({ trip, me, funds, initial, onDone }: FormProps) {
   const [error, setError] = useState<string | null>(null);
 
   const value = parseAmount(amount);
+  const rate = useKrwRate(code);
   const each =
-    value !== null && sharers.length > 0 ? roundTo(value / sharers.length, currency.decimals) : null;
+    value !== null && sharers.length > 0
+      ? roundTo(value / sharers.length, currency.decimals)
+      : null;
   const everyone = sharers.length === members.length;
 
   const toggleSharer = (userId: string) =>
@@ -177,7 +192,8 @@ function ExpenseForm({ trip, me, funds, initial, onDone }: FormProps) {
 
   let shareLine: string;
   if (sharers.length === 0) shareLine = '누구 것인지 한 명 이상 골라 주세요';
-  else if (each === null) shareLine = everyone ? '모두 똑같이 나눠요' : `${sharers.length}명이 똑같이 나눠요`;
+  else if (each === null)
+    shareLine = everyone ? '모두 똑같이 나눠요' : `${sharers.length}명이 똑같이 나눠요`;
   else if (sharers.length === 1) shareLine = `한 사람이 ${formatMoney(each, code)} 전부`;
   else shareLine = `${sharers.length}명이 한 사람에 ${formatMoney(each, code)}`;
 
@@ -189,7 +205,7 @@ function ExpenseForm({ trip, me, funds, initial, onDone }: FormProps) {
     setError(null);
     setBusy(true);
     try {
-      await saveExpense(trip.id, initial?.id ?? null, {
+      const input = {
         amount: value,
         title,
         category,
@@ -198,7 +214,17 @@ function ExpenseForm({ trip, me, funds, initial, onDone }: FormProps) {
         spentOn,
         memo,
         sharers,
-      });
+      };
+      // 새 지출은 인터넷이 안 되면 폰에 적어 뒀다가 연결되면 올린다. 고치기는 연결돼 있을 때만.
+      if (initial) await saveExpense(trip.id, initial.id, input);
+      else {
+        await sendOrQueue({
+          kind: 'expense',
+          tripId: trip.id,
+          input,
+          createdAt: new Date().toISOString(),
+        });
+      }
       onDone();
       await moneyChanged(trip.id);
     } catch (e) {
@@ -242,6 +268,9 @@ function ExpenseForm({ trip, me, funds, initial, onDone }: FormProps) {
           autoFocus={!initial}
           style={styles.amount}
         />
+        {rate && value !== null && value > 0 && (
+          <Text style={styles.krw}>{approxKrw(value, rate)}</Text>
+        )}
 
         <Field
           label="어디서"
@@ -341,6 +370,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 32, gap: 16 },
   amount: { height: 56, fontSize: 22, fontWeight: '700' },
+  krw: { fontSize: 13, color: base.sub, marginTop: -6 },
   group: { gap: 8 },
   sub: { fontSize: 12, color: base.sub },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

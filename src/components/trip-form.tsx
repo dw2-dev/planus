@@ -11,17 +11,36 @@ import {
 
 import { DateRangeField, type DateRange } from '@/components/date-range-field';
 import { ErrorBox, Field, Label, PrimaryButton } from '@/components/form';
+import { SearchPicker } from '@/components/search-picker';
+import {
+  countryOf,
+  currencyCountries,
+  flagOf,
+  guessCountry,
+  langName,
+  searchCountries,
+  withRo,
+  searchCurrencies,
+} from '@/lib/countries';
+import { currencyOf } from '@/lib/money-math';
+import { nicknameProblem } from '@/lib/nickname';
 import type { MoneyMode, TripInput } from '@/lib/trips';
 import { useAppTheme } from '@/theme/theme-context';
 import { base } from '@/theme/themes';
 import { defaultTripColor, tripColors } from '@/theme/trip-colors';
 
-export type TripFormValues = TripInput & { nickname: string };
+export type TripFormValues = TripInput & {
+  nickname: string;
+  /** 새 여행을 만들 때만 쓴다. 고칠 때의 통화는 "통화와 하루 예산"에서 바꾼다. */
+  currency: string;
+};
 
 type Props = {
   initial?: Partial<TripFormValues>;
   /** 새 여행을 만들 때만 내 이름을 묻는다 */
   askNickname?: boolean;
+  /** 새 여행을 만들 때만 돈을 적을 통화를 같이 정한다 */
+  askCurrency?: boolean;
   submitLabel: string;
   hint?: string;
   onSubmit: (values: TripFormValues) => Promise<void>;
@@ -35,10 +54,26 @@ const moneyModes: { key: MoneyMode; title: string; detail: string }[] = [
 ];
 
 /** 새 여행(시안 02)과 여행 수정(시안 45)이 함께 쓰는 입력 화면 */
-export function TripForm({ initial, askNickname, submitLabel, hint, onSubmit, children }: Props) {
+export function TripForm({
+  initial,
+  askNickname,
+  askCurrency,
+  submitLabel,
+  hint,
+  onSubmit,
+  children,
+}: Props) {
   const { theme } = useAppTheme();
   const [name, setName] = useState(initial?.name ?? '');
   const [place, setPlace] = useState(initial?.place ?? '');
+  // 직접 고른 나라. undefined면 여행지 이름으로 알아본 나라를 따른다.
+  const [pickedCountry, setPickedCountry] = useState<string | undefined>(() => {
+    const saved = initial?.country ?? null;
+    return saved && saved !== guessCountry(initial?.place ?? '')?.code ? saved : undefined;
+  });
+  // 직접 고른 통화. undefined면 나라의 돈을 따른다.
+  const [pickedCurrency, setPickedCurrency] = useState<string | undefined>(undefined);
+  const [picker, setPicker] = useState<'country' | 'currency' | null>(null);
   const [dates, setDates] = useState<DateRange>({
     start: initial?.startDate ?? null,
     end: initial?.endDate ?? null,
@@ -53,12 +88,26 @@ export function TripForm({ initial, askNickname, submitLabel, hint, onSubmit, ch
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const country = pickedCountry !== undefined ? countryOf(pickedCountry) : guessCountry(place);
+  const currency = pickedCurrency ?? country?.currency ?? 'KRW';
+
+  const changePlace = (text: string) => {
+    // 여행지를 다른 나라로 고쳐 적으면, 앞에서 직접 고른 나라와 통화는 잊고 새로 알아본다.
+    const next = guessCountry(text);
+    if (next && next.code !== guessCountry(place)?.code) {
+      setPickedCountry(undefined);
+      setPickedCurrency(undefined);
+    }
+    setPlace(text);
+  };
+
   const submit = async () => {
     if (!name.trim()) return setError('여행 이름을 넣어 주세요.');
     if (!undecided && (!dates.start || !dates.end)) {
       return setError('가는 날과 오는 날을 골라 주세요. 못 정했으면 아래 칸에 체크해 주세요.');
     }
-    if (askNickname && !nickname.trim()) return setError('여기서 쓸 내 이름을 넣어 주세요.');
+    const nameProblem = askNickname ? nicknameProblem(nickname) : null;
+    if (nameProblem) return setError(nameProblem);
 
     setError(null);
     setBusy(true);
@@ -70,6 +119,8 @@ export function TripForm({ initial, askNickname, submitLabel, hint, onSubmit, ch
         endDate: undecided ? null : dates.end,
         color,
         moneyMode,
+        country: country?.code ?? null,
+        currency,
         nickname: nickname.trim(),
       });
     } catch (e) {
@@ -96,10 +147,50 @@ export function TripForm({ initial, askNickname, submitLabel, hint, onSubmit, ch
         <Field
           label="어디로"
           value={place}
-          onChangeText={setPlace}
+          onChangeText={changePlace}
           placeholder="일본 · 오사카"
           maxLength={60}
         />
+
+        <View style={[styles.guess, { backgroundColor: theme.tint }]}>
+          <View style={styles.guessRow}>
+            <Text style={styles.guessText}>
+              {country
+                ? `${flagOf(country.code)} ${pickedCountry === undefined ? `${withRo(country.name)} 보여요` : country.name}`
+                : place.trim()
+                  ? '어느 나라인지 못 알아봤어요'
+                  : '여행지를 적으면 나라를 알아봐요'}
+            </Text>
+            <Pressable
+              style={styles.guessButton}
+              onPress={() => setPicker('country')}
+              accessibilityRole="button"
+              accessibilityLabel={country ? '나라 바꾸기' : '나라 고르기'}>
+              <Text style={[styles.guessButtonLabel, { color: theme.accentText }]}>
+                {country ? '바꾸기' : '나라 고르기'}
+              </Text>
+            </Pressable>
+          </View>
+          {askCurrency ? (
+            <View style={styles.guessRow}>
+              <Text style={styles.guessText}>
+                {`돈은 ${currencyOf(currency).name}(${currency})`}
+                {country ? ` · 회화는 ${langName(country.lang)}` : ''}
+              </Text>
+              <Pressable
+                style={styles.guessButton}
+                onPress={() => setPicker('currency')}
+                accessibilityRole="button"
+                accessibilityLabel="통화 바꾸기">
+                <Text style={[styles.guessButtonLabel, { color: theme.accentText }]}>바꾸기</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Text style={styles.hint}>
+              돈을 적는 통화는 더보기의 &quot;통화와 하루 예산&quot;에서 바꿔요.
+            </Text>
+          )}
+        </View>
 
         <DateRangeField
           value={dates}
@@ -152,13 +243,17 @@ export function TripForm({ initial, askNickname, submitLabel, hint, onSubmit, ch
         {askNickname && (
           <View style={styles.group}>
             <Field
-              label="여기서 쓸 내 이름"
+              label="여기서 쓸 내 이름 (한 글자)"
               value={nickname}
               onChangeText={setNickname}
-              placeholder="메이트에게 보이는 이름"
-              maxLength={20}
+              placeholder="하"
+              maxLength={1}
+              selectTextOnFocus
             />
-            <Text style={styles.hint}>가입은 필요 없어요. 이름은 여행마다 다르게 쓸 수 있어요.</Text>
+            <Text style={styles.hint}>
+              메이트에게 보이는 이름이에요. 한 글자만 쓰고, 여행마다 다르게 쓸 수 있어요. 가입은
+              필요 없어요.
+            </Text>
           </View>
         )}
 
@@ -171,6 +266,46 @@ export function TripForm({ initial, askNickname, submitLabel, hint, onSubmit, ch
 
         {children}
       </ScrollView>
+
+      <SearchPicker
+        visible={picker === 'country'}
+        title="어느 나라로 가나요"
+        placeholder="나라나 도시 이름으로 찾기"
+        search={(query) =>
+          searchCountries(query).map((item) => ({
+            key: item.code,
+            title: `${flagOf(item.code)} ${item.name}`,
+            detail: `${currencyOf(item.currency).name}(${item.currency})`,
+          }))
+        }
+        selected={country?.code ?? null}
+        emptyText="목록에 없는 나라예요. 닫고 통화만 따로 골라 주세요."
+        onClose={() => setPicker(null)}
+        onPick={(code) => {
+          setPickedCountry(code);
+          setPickedCurrency(undefined);
+          setPicker(null);
+        }}
+      />
+      <SearchPicker
+        visible={picker === 'currency'}
+        title="돈을 적을 통화"
+        placeholder="나라나 돈 이름으로 찾기"
+        search={(query) =>
+          searchCurrencies(query).map((item) => ({
+            key: item.code,
+            title: `${item.name} · ${item.code}`,
+            detail: currencyCountries(item.code),
+          }))
+        }
+        selected={currency}
+        emptyText="목록에 없는 통화예요. 여행을 만든 뒤 통화와 하루 예산에서 코드로 적을 수 있어요."
+        onClose={() => setPicker(null)}
+        onPick={(code) => {
+          setPickedCurrency(code);
+          setPicker(null);
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -179,6 +314,11 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 32, gap: 16 },
   group: { gap: 8 },
+  guess: { marginTop: -8, paddingVertical: 4, paddingHorizontal: 14, borderRadius: 12 },
+  guessRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  guessText: { flex: 1, fontSize: 14, color: base.ink },
+  guessButton: { minHeight: 44, justifyContent: 'center', paddingLeft: 8 },
+  guessButtonLabel: { fontSize: 14, fontWeight: '700' },
   colors: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   colorRing: {
     width: 48,

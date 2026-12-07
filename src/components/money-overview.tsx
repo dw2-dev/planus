@@ -5,6 +5,7 @@ import { tripDayLabel } from '@/components/day-field';
 import { parseKey, weekdayName, type DateKey } from '@/lib/dates';
 import {
   categoryLabel,
+  expenseVerdict,
   currencyOf,
   expensesByDate,
   formatMoney,
@@ -17,6 +18,8 @@ import {
   type Fund,
   type Money,
 } from '@/lib/money';
+import { isPendingId } from '@/lib/outbox';
+import { approxKrw, rateLine, useKrwRate } from '@/lib/rates';
 import type { Member, Trip } from '@/lib/trips';
 import { useAppTheme } from '@/theme/theme-context';
 import { base } from '@/theme/themes';
@@ -55,6 +58,8 @@ export function MoneyOverview({ trip, money, me }: Props) {
   const { theme } = useAppTheme();
   const code = trip.currency;
   const currency = currencyOf(code);
+  // 원화로도 어림해 보여 준다(원화 여행이거나 설정에서 껐으면 null).
+  const rate = useKrwRate(code);
   // 맨 위에는 공금을 둔다. 내 돈(나만 보는 돈)은 그 아래에 따로 보여 준다.
   const poolFunds = money.funds.filter((fund) => fund.ownerId === null);
   const myFunds = money.funds.filter((fund) => fund.ownerId !== null);
@@ -66,6 +71,18 @@ export function MoneyOverview({ trip, money, me }: Props) {
   const mine = myShareTotal(money.expenses, me.userId, currency.decimals);
   const days = expensesByDate(money.expenses);
   const hasFunds = money.funds.length > 0;
+  /** 공금에 누가 얼마 넣었는지 한 줄: 하늘 ¥30,000 · 지수 ¥30,000 */
+  const putsLine = (fund: Fund): string =>
+    money.contributions
+      .filter((c) => c.fundId === fund.id)
+      .map((c) => {
+        const name =
+          c.userId === me.userId
+            ? '나'
+            : (trip.members.find((m) => m.userId === c.userId)?.nickname ?? '나간 메이트');
+        return `${name} ${formatMoney(c.amount, code)}`;
+      })
+      .join(' · ');
   // 맨 위 큰 숫자: 공금이 있으면 공금, 없고 내 돈만 있으면 내 돈, 둘 다 없으면 쓴 돈
   const top = hasPool
     ? {
@@ -99,6 +116,7 @@ export function MoneyOverview({ trip, money, me }: Props) {
         <Text style={[styles.big, hasFunds && top.amount < 0 && { color: base.danger }]}>
           {formatMoney(top.amount, code)}
         </Text>
+        {rate && top.amount !== 0 && <Text style={styles.krw}>{approxKrw(top.amount, rate)}</Text>}
         <Text style={styles.small}>{top.detail}</Text>
         {hasPool && hasOwn && (
           <View style={styles.ownLine}>
@@ -112,10 +130,12 @@ export function MoneyOverview({ trip, money, me }: Props) {
           <View style={styles.stat}>
             <Text style={styles.statNumber}>{formatMoney(spent, code)}</Text>
             <Text style={styles.small}>모두 쓴 돈</Text>
+            {rate && spent > 0 && <Text style={styles.small}>{approxKrw(spent, rate)}</Text>}
           </View>
           <View style={styles.stat}>
             <Text style={styles.statNumber}>{formatMoney(mine, code)}</Text>
             <Text style={styles.small}>내 몫</Text>
+            {rate && mine > 0 && <Text style={styles.small}>{approxKrw(mine, rate)}</Text>}
           </View>
         </View>
         {me.canEdit ? (
@@ -131,6 +151,7 @@ export function MoneyOverview({ trip, money, me }: Props) {
         ) : (
           <Text style={styles.small}>{settingsLine}</Text>
         )}
+        {rate && <Text style={styles.small}>{rateLine(code, rate)} · 참고용</Text>}
       </View>
 
       {/* 가진 돈을 먼저 적고 나서 지출을 적는 순서라, 가진 돈을 지출 입력보다 위에 둔다. */}
@@ -138,14 +159,18 @@ export function MoneyOverview({ trip, money, me }: Props) {
         <View style={styles.head}>
           <Text style={styles.title}>가진 돈</Text>
           <Link href={{ pathname: '/trips/[id]/fund', params: { id: trip.id } }} asChild>
-            <Pressable style={styles.headLink} accessibilityRole="button" accessibilityLabel="가진 돈 추가">
+            <Pressable
+              style={styles.headLink}
+              accessibilityRole="button"
+              accessibilityLabel="가진 돈 추가">
               <Text style={[styles.action, { color: theme.accentText }]}>+ 추가</Text>
             </Pressable>
           </Link>
         </View>
         {!hasFunds && (
           <Text style={styles.small}>
-            환전한 현금이나 여행 카드에 넣어 둔 돈을 적어 두세요. {'"내 돈"'}으로 적으면 나만 볼 수 있어요.
+            환전한 현금이나 여행 카드에 넣어 둔 돈을 적어 두세요. {'"내 돈"'}으로 적으면 나만 볼 수
+            있어요.
           </Text>
         )}
         {money.funds.map((fund) => (
@@ -154,6 +179,7 @@ export function MoneyOverview({ trip, money, me }: Props) {
             trip={trip}
             fund={fund}
             spent={fundSpent(fund, money.expenses)}
+            puts={putsLine(fund)}
             canOpen={fund.ownerId !== null || me.canEdit}
           />
         ))}
@@ -191,7 +217,8 @@ export function MoneyOverview({ trip, money, me }: Props) {
                 <Text style={[styles.dayTotal, over && { color: base.warning }]}>
                   {formatMoney(day.total, code)}
                   {trip.dailyBudget !== null && (
-                    <Text style={styles.dayBudget}>{` / ${formatMoney(trip.dailyBudget, code)}`}</Text>
+                    <Text
+                      style={styles.dayBudget}>{` / ${formatMoney(trip.dailyBudget, code)}`}</Text>
                   )}
                 </Text>
               </View>
@@ -207,6 +234,10 @@ export function MoneyOverview({ trip, money, me }: Props) {
                   expense={expense}
                   myId={me.userId}
                   canEdit={me.canEdit}
+                  verdict={expenseVerdict(
+                    money.expenseReviews.filter((review) => review.expenseId === expense.id),
+                    expense.category,
+                  )}
                 />
               ))}
             </View>
@@ -221,11 +252,14 @@ function FundRow({
   trip,
   fund,
   spent,
+  puts,
   canOpen,
 }: {
   trip: Trip;
   fund: Fund;
   spent: number;
+  /** 누가 얼마 넣었는지(적어 둔 것이 없으면 빈 글자) */
+  puts: string;
   canOpen: boolean;
 }) {
   const code = trip.currency;
@@ -240,6 +274,11 @@ function FundRow({
         <Text style={styles.small} numberOfLines={1}>
           {fundKindLabel(fund.kind)} · {fund.ownerId ? '내 돈 · 나만 보여요' : '공금'}
         </Text>
+        {puts ? (
+          <Text style={styles.small} numberOfLines={2}>
+            {puts}
+          </Text>
+        ) : null}
       </View>
       <View style={styles.rowRight}>
         <Text style={[styles.rowAmount, left < 0 && { color: base.danger }]}>
@@ -269,16 +308,27 @@ function ExpenseRow({
   expense,
   myId,
   canEdit,
+  verdict,
 }: {
   trip: Trip;
   expense: Expense;
   myId: string;
   canEdit: boolean;
+  /** 이 지출에 남긴 후기 한마디. 없으면 빈 글자 */
+  verdict: string;
 }) {
+  const { theme } = useAppTheme();
   const code = trip.currency;
-  const line = [categoryLabel(expense.category), payerLine(expense, trip, myId), sharersLine(expense, trip, myId)]
+  const line = [
+    categoryLabel(expense.category),
+    payerLine(expense, trip, myId),
+    sharersLine(expense, trip, myId),
+  ]
     .filter(Boolean)
     .join(' · ');
+
+  // 인터넷이 없을 때 적은 지출: 아직 서버에 안 올라가서 고칠 수 없다.
+  const waiting = isPendingId(expense.id);
 
   const body = (
     <>
@@ -286,35 +336,73 @@ function ExpenseRow({
         <Text style={styles.rowTitle} numberOfLines={1}>
           {expense.title}
         </Text>
-        <Text style={styles.small} numberOfLines={1}>
-          {line}
+        <Text style={[styles.small, waiting && { color: base.warning }]} numberOfLines={1}>
+          {waiting ? '폰에 적어 둠 · 연결되면 올려요' : line}
         </Text>
       </View>
       <Text style={styles.rowAmount}>{formatMoney(expense.amount, code)}</Text>
     </>
   );
 
-  if (!canEdit) return <View style={styles.row}>{body}</View>;
+  if (waiting) return <View style={styles.row}>{body}</View>;
 
-  return (
+  // 후기는 "보기만" 메이트도 남길 수 있어서, 지출을 고치는 자리와 따로 둔다.
+  const reviewButton = (
     <Link
-      href={{ pathname: '/trips/[id]/expense', params: { id: trip.id, expense: expense.id } }}
+      href={{
+        pathname: '/trips/[id]/expense-review',
+        params: { id: trip.id, expense: expense.id },
+      }}
       asChild>
       <Pressable
-        style={styles.row}
+        style={StyleSheet.flatten([styles.reviewButton, { backgroundColor: theme.tint }])}
         accessibilityRole="button"
-        accessibilityLabel={`${expense.title} ${formatMoney(expense.amount, code)} 고치기`}>
-        {body}
+        accessibilityLabel={`${expense.title} 후기${verdict ? `, ${verdict}` : ' 남기기'}`}>
+        <Text style={[styles.reviewLabel, { color: theme.accentText }]} numberOfLines={1}>
+          {verdict || '후기'}
+        </Text>
       </Pressable>
     </Link>
+  );
+
+  if (!canEdit) {
+    return (
+      <View style={styles.row}>
+        {body}
+        {reviewButton}
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.row}>
+      <Link
+        href={{ pathname: '/trips/[id]/expense', params: { id: trip.id, expense: expense.id } }}
+        asChild>
+        <Pressable
+          style={styles.rowMain}
+          accessibilityRole="button"
+          accessibilityLabel={`${expense.title} ${formatMoney(expense.amount, code)} 고치기`}>
+          {body}
+        </Pressable>
+      </Link>
+      {reviewButton}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: { gap: 10 },
-  card: { backgroundColor: base.card, borderRadius: 20, paddingVertical: 14, paddingHorizontal: 16, gap: 6 },
+  card: {
+    backgroundColor: base.card,
+    borderRadius: 20,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    gap: 6,
+  },
   small: { fontSize: 12, color: base.sub },
   big: { fontSize: 28, fontWeight: '700', color: base.ink },
+  krw: { fontSize: 14, color: base.sub, marginTop: -4 },
   ownLine: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -358,4 +446,14 @@ const styles = StyleSheet.create({
   rowTitle: { fontSize: 15, color: base.ink },
   rowRight: { alignItems: 'flex-end', gap: 1 },
   rowAmount: { fontSize: 15, fontWeight: '700', color: base.ink },
+  rowMain: { flex: 1, minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  reviewButton: {
+    minHeight: 44,
+    maxWidth: 96,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reviewLabel: { fontSize: 12, fontWeight: '700' },
 });

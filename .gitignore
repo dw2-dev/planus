@@ -44,3 +44,6 @@ yarn-error.*
 
 # Claude Code 개인 설정
 .claude/settings.local.json
+
+# Android Studio가 만드는 설정 폴더
+.idea/

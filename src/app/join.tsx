@@ -1,16 +1,10 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ErrorBox, Field, PrimaryButton, SecondaryButton } from '@/components/form';
 import { tripDateLine } from '@/components/trip-card';
+import { firstLetter, nicknameProblem } from '@/lib/nickname';
 import { useSession } from '@/lib/session';
 import { NICKNAME_KEY, readLocal, writeLocal } from '@/lib/storage';
 import { findTripByCode, joinTrip, type TripPreview } from '@/lib/trips';
@@ -20,7 +14,7 @@ import { base } from '@/theme/themes';
 
 /**
  * 초대받은 여행에 참여(시안 03의 "친구가 링크를 열면").
- * 코드를 넣으면 어떤 여행인지 먼저 보여 주고, 닉네임을 넣으면 참여한다.
+ * 코드를 넣으면 어떤 여행인지 먼저 보여 주고, 닉네임(한 글자)을 넣으면 참여한다.
  * 초대 링크로 열면 코드가 채워진 채로 시작한다.
  */
 export default function JoinScreen() {
@@ -31,7 +25,7 @@ export default function JoinScreen() {
   const ready = session.status === 'ready';
 
   const [code, setCode] = useState(params.code ?? '');
-  const [nickname, setNickname] = useState(() => readLocal(NICKNAME_KEY) ?? '');
+  const [nickname, setNickname] = useState(() => firstLetter(readLocal(NICKNAME_KEY)));
   const [preview, setPreview] = useState<TripPreview | null>(null);
   // 초대 링크로 들어왔으면 처음부터 "찾는 중"으로 시작한다.
   const [busy, setBusy] = useState(!!params.code);
@@ -79,7 +73,8 @@ export default function JoinScreen() {
 
   const join = async () => {
     if (!preview) return;
-    if (!nickname.trim()) return setError('여기서 쓸 이름을 넣어 주세요.');
+    const nameProblem = nicknameProblem(nickname);
+    if (nameProblem) return setError(nameProblem);
     setError(null);
     setBusy(true);
     try {
@@ -128,7 +123,9 @@ export default function JoinScreen() {
           <>
             <View style={styles.card}>
               <Text style={styles.invitedBy}>
-                {preview.ownerNickname ? `${preview.ownerNickname} 님이 초대했어요` : '초대받은 여행'}
+                {preview.ownerNickname
+                  ? `${preview.ownerNickname} 님이 초대했어요`
+                  : '초대받은 여행'}
               </Text>
               <View style={styles.tripRow}>
                 <View style={[styles.dot, { backgroundColor: preview.color }]} />
@@ -148,14 +145,19 @@ export default function JoinScreen() {
             ) : (
               <>
                 <Field
-                  label="여기서 쓸 이름"
+                  label="여기서 쓸 이름 (한 글자)"
                   value={nickname}
                   onChangeText={setNickname}
-                  placeholder="메이트에게 보이는 이름"
-                  maxLength={20}
+                  placeholder="하"
+                  maxLength={1}
+                  selectTextOnFocus
                   returnKeyType="done"
                   onSubmitEditing={join}
                 />
+                <Text style={styles.hint}>
+                  메이트에게 보이는 이름이에요. 이 여행에 같은 글자를 쓰는 메이트가 있으면 다른
+                  글자로 넣어야 해요.
+                </Text>
                 <ErrorBox message={error} />
                 <PrimaryButton label="참여하기" onPress={join} busy={busy} />
                 <Text style={[styles.hint, styles.centerText]}>

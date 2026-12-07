@@ -21,12 +21,12 @@ import {
   deleteReview,
   ratingLabel,
   ratings,
-  saveReview,
   shownPlace,
   type Rating,
   type Review,
   type Stop,
 } from '@/lib/itinerary';
+import { sendOrQueue } from '@/lib/outbox';
 import type { Member } from '@/lib/trips';
 import { planChanged, usePlan } from '@/lib/use-plan';
 import { useTrip } from '@/lib/use-trips';
@@ -106,7 +106,14 @@ function ReviewForm({ stop, placeName, when, members, me, mine, others, onDone }
     setError(null);
     setBusy(true);
     try {
-      await saveReview(stop, me.userId, rating, comment);
+      await sendOrQueue({
+        kind: 'review',
+        tripId: stop.tripId,
+        stopId: stop.id,
+        userId: me.userId,
+        rating,
+        comment,
+      });
       onDone();
       await planChanged(stop.tripId);
     } catch (e) {
@@ -116,7 +123,11 @@ function ReviewForm({ stop, placeName, when, members, me, mine, others, onDone }
   };
 
   const remove = async () => {
-    const ok = await confirm('내 후기를 지울까요?', `"${placeName}"에 남긴 내 후기를 지워요.`, '지우기');
+    const ok = await confirm(
+      '내 후기를 지울까요?',
+      `"${placeName}"에 남긴 내 후기를 지워요.`,
+      '지우기',
+    );
     if (!ok) return;
     setBusy(true);
     try {
@@ -181,7 +192,9 @@ function ReviewForm({ stop, placeName, when, members, me, mine, others, onDone }
           style={styles.comment}
         />
 
-        <Text style={styles.sub}>후기는 메이트끼리만 봐요. 여행이 끝나면 한곳에 모아 볼 수 있어요.</Text>
+        <Text style={styles.sub}>
+          후기는 메이트끼리만 봐요. 여행이 끝나면 한곳에 모아 볼 수 있어요.
+        </Text>
 
         <ErrorBox message={error} />
         <PrimaryButton label="후기 저장" onPress={save} busy={busy} />

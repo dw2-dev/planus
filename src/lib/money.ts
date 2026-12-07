@@ -3,6 +3,7 @@ import type { DateKey } from '@/lib/dates';
 import type {
   Expense,
   ExpenseCategory,
+  ExpenseRating,
   Fund,
   FundKind,
   Money,
@@ -13,7 +14,6 @@ import { supabase } from '@/lib/supabase';
 
 export * from '@/lib/money-math';
 
-
 function client() {
   if (!supabase) throw new Error('서버에 연결되지 않았어요');
   return supabase;
@@ -23,6 +23,11 @@ function client() {
 function explain(error: ServerError): Error {
   if (error.code === '23505') return new Error('이미 체크한 항목이에요.');
   return explainServerError(error, '예산');
+}
+
+/** 표가 서버에 아직 없을 때의 오류인지 */
+function isMissingTable(error: ServerError): boolean {
+  return error.code === 'PGRST205' || error.code === '42P01';
 }
 
 /** 규칙에 막히면 오류 없이 0줄이 돌아온다. 그때 알려 줄 말 */
@@ -77,7 +82,7 @@ type WishRow = {
 
 export async function fetchMoney(tripId: string): Promise<Money> {
   const db = client();
-  const [funds, expenses, shares, settlements, wishes] = await Promise.all([
+  const [funds, expenses, shares, settlements, wishes, contributions, reviews] = await Promise.all([
     db
       .from('funds')
       .select('id, trip_id, kind, label, amount, owner_id, created_at')
@@ -101,12 +106,19 @@ export async function fetchMoney(tripId: string): Promise<Money> {
       .select('id, trip_id, name, price, note, owner_id, bought, created_at')
       .eq('trip_id', tripId)
       .order('created_at'),
+    db.from('fund_contributions').select('fund_id, user_id, amount').eq('trip_id', tripId),
+    db.from('expense_reviews').select('expense_id, user_id, rating, comment').eq('trip_id', tripId),
   ]);
   if (funds.error) throw explain(funds.error);
   if (expenses.error) throw explain(expenses.error);
   if (shares.error) throw explain(shares.error);
   if (settlements.error) throw explain(settlements.error);
   if (wishes.error) throw explain(wishes.error);
+  // 나중에 더한 표라 서버에 아직 없을 수 있다. 그때는 넣은 돈 기록이 없는 것으로 본다.
+  if (contributions.error && !isMissingTable(contributions.error)) {
+    throw explain(contributions.error);
+  }
+  if (reviews.error && !isMissingTable(reviews.error)) throw explain(reviews.error);
 
   const sharers = new Map<string, string[]>();
   for (const row of shares.data as { expense_id: string; user_id: string }[]) {
@@ -116,6 +128,22 @@ export async function fetchMoney(tripId: string): Promise<Money> {
   }
 
   return {
+    expenseReviews: (
+      (reviews.data ?? []) as {
+        expense_id: string;
+        user_id: string;
+        rating: ExpenseRating;
+        comment: string;
+      }[]
+    ).map((row) => ({
+      expenseId: row.expense_id,
+      userId: row.user_id,
+      rating: row.rating,
+      comment: row.comment,
+    })),
+    contributions: (
+      (contributions.data ?? []) as { fund_id: string; user_id: string; amount: number | string }[]
+    ).map((row) => ({ fundId: row.fund_id, userId: row.user_id, amount: Number(row.amount) })),
     funds: (funds.data as FundRow[]).map((row) => ({
       id: row.id,
       tripId: row.trip_id,
@@ -169,20 +197,53 @@ export async function fetchMoney(tripId: string): Promise<Money> {
 
 export type FundInput = Pick<Fund, 'kind' | 'label' | 'amount'>;
 
-/** ownerId를 주면 나만 보는 "내 돈", 안 주면 공금으로 넣는다. */
+/** ownerId를 주면 나만 보는 "내 돈", 안 주면 공금으로 넣는다. 새로 생긴 번호를 돌려준다. */
 export async function addFund(
   tripId: string,
   input: FundInput,
   ownerId: string | null,
-): Promise<void> {
-  const { error } = await client().from('funds').insert({
-    trip_id: tripId,
-    kind: input.kind,
-    label: input.label.trim(),
-    amount: input.amount,
-    owner_id: ownerId,
-  });
+): Promise<string> {
+  const { data, error } = await client()
+    .from('funds')
+    .insert({
+      trip_id: tripId,
+      kind: input.kind,
+      label: input.label.trim(),
+      amount: input.amount,
+      owner_id: ownerId,
+    })
+    .select('id')
+    .single();
   if (error) throw explain(error);
+  return (data as { id: string }).id;
+}
+
+/**
+ * 공금 하나에 누가 얼마 넣었는지를 통째로 바꿔 적는다. 0이거나 빈 사람은 뺀다.
+ * 서버에 이 표가 아직 없으면 어느 SQL을 실행해야 하는지 알려 준다.
+ */
+export async function setFundContributions(
+  fund: { id: string; tripId: string },
+  rows: { userId: string; amount: number }[],
+): Promise<void> {
+  const db = client();
+  const missing = new Error(
+    '서버에 이 기능이 아직 없어요. supabase/migrations의 fund_contributions SQL을 Supabase에서 실행해 주세요.',
+  );
+  const removed = await db.from('fund_contributions').delete().eq('fund_id', fund.id);
+  if (removed.error) throw isMissingTable(removed.error) ? missing : explain(removed.error);
+
+  const wanted = rows.filter((row) => row.amount > 0);
+  if (wanted.length === 0) return;
+  const { error } = await db.from('fund_contributions').insert(
+    wanted.map((row) => ({
+      fund_id: fund.id,
+      trip_id: fund.tripId,
+      user_id: row.userId,
+      amount: row.amount,
+    })),
+  );
+  if (error) throw isMissingTable(error) ? missing : explain(error);
 }
 
 export async function updateFund(id: string, input: FundInput): Promise<void> {
@@ -325,4 +386,46 @@ export async function deleteWish(id: string): Promise<void> {
   const { data, error } = await client().from('wishlist_items').delete().eq('id', id).select('id');
   if (error) throw explain(error);
   if (!data || data.length === 0) throw new Error(READ_ONLY);
+}
+
+// ---------------------------------------------------------------------------
+// 지출 후기
+// ---------------------------------------------------------------------------
+
+const REVIEWS_MISSING = new Error(
+  '서버에 이 기능이 아직 없어요. supabase/migrations의 expense_reviews SQL을 Supabase에서 실행해 주세요.',
+);
+
+/** 지출에 내 후기를 남기거나 고친다. */
+export async function saveExpenseReview(
+  expense: Pick<Expense, 'id' | 'tripId'>,
+  userId: string,
+  rating: ExpenseRating,
+  comment: string,
+): Promise<void> {
+  const db = client();
+  const updated = await db
+    .from('expense_reviews')
+    .update({ rating, comment: comment.trim() })
+    .eq('expense_id', expense.id)
+    .eq('user_id', userId)
+    .select('expense_id');
+  if (updated.error) throw isMissingTable(updated.error) ? REVIEWS_MISSING : explain(updated.error);
+  if (updated.data && updated.data.length > 0) return;
+  const { error } = await db.from('expense_reviews').insert({
+    expense_id: expense.id,
+    trip_id: expense.tripId,
+    rating,
+    comment: comment.trim(),
+  });
+  if (error) throw isMissingTable(error) ? REVIEWS_MISSING : explain(error);
+}
+
+export async function deleteExpenseReview(expenseId: string, userId: string): Promise<void> {
+  const { error } = await client()
+    .from('expense_reviews')
+    .delete()
+    .eq('expense_id', expenseId)
+    .eq('user_id', userId);
+  if (error) throw isMissingTable(error) ? REVIEWS_MISSING : explain(error);
 }

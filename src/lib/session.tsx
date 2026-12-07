@@ -1,8 +1,29 @@
 import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
-import { explainAuthError } from '@/lib/errors';
+import { explainAuthError, isOfflineError } from '@/lib/errors';
+import { readLocal, removeLocal, writeLocal } from '@/lib/storage';
 import { supabase } from '@/lib/supabase';
+
+/** 이 폰에 마지막으로 들어와 있던 사용자. 인터넷 없이 켰을 때 지난번 내용을 보여 주려고 적어 둔다. */
+const LAST_USER_KEY = 'planus.lastUser';
+
+function rememberUser(userId: string, email: string | null) {
+  writeLocal(LAST_USER_KEY, JSON.stringify({ userId, email }));
+}
+
+function rememberedUser(): { userId: string; email: string | null } | null {
+  try {
+    const saved = JSON.parse(readLocal(LAST_USER_KEY) ?? 'null') as {
+      userId?: unknown;
+      email?: unknown;
+    } | null;
+    if (!saved || typeof saved.userId !== 'string') return null;
+    return { userId: saved.userId, email: typeof saved.email === 'string' ? saved.email : null };
+  } catch {
+    return null;
+  }
+}
 
 /**
  * 가입 없는 로그인: 앱을 처음 켜면 익명 사용자로 들어가고, 그 뒤로는 폰에 남은 세션을 다시 쓴다.
@@ -42,6 +63,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (existing.error) throw existing.error;
         if (existing.data.session) {
           const user = existing.data.session.user;
+          rememberUser(user.id, user.email || null);
           setSession({ status: 'ready', userId: user.id, email: user.email || null });
           return;
         }
@@ -50,9 +72,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         if (created.error) throw created.error;
         if (!created.data.user) throw new Error('사용자 정보가 오지 않았어요');
+        rememberUser(created.data.user.id, null);
         setSession({ status: 'ready', userId: created.data.user.id, email: null });
       } catch (error) {
         if (cancelled) return;
+        // 인터넷이 안 돼서 로그인을 확인하지 못했을 뿐이면, 이 폰에 있던 사용자로 지난번 내용을 보여 준다.
+        // 새 사용자를 만들지는 않는다. 연결되면 자동 연장이 로그인을 다시 잡는다.
+        const last = isOfflineError(error) ? rememberedUser() : null;
+        if (last) {
+          setSession({ status: 'ready', userId: last.userId, email: last.email });
+          return;
+        }
         const message =
           error && typeof error === 'object' && 'message' in error
             ? explainAuthError(error as { code?: string; message: string }).message
@@ -65,8 +95,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
     const { data } = client.auth.onAuthStateChange((event, next) => {
       if (next) {
+        rememberUser(next.user.id, next.user.email || null);
         setSession({ status: 'ready', userId: next.user.id, email: next.user.email || null });
       } else if (event === 'SIGNED_OUT') {
+        removeLocal(LAST_USER_KEY);
         // 로그아웃하거나 계정을 지운 뒤: 가입 없는 새 사용자로 다시 들어간다.
         // 이 콜백 안에서 바로 로그인 함수를 부르면 멈출 수 있어서 한 박자 뒤에 부른다.
         setSession({ status: 'loading' });

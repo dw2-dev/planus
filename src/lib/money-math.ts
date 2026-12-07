@@ -63,14 +63,36 @@ export type WishItem = {
   createdAt: string;
 };
 
+/** 공금에 누가 얼마 넣었는지 */
+export type Contribution = { fundId: string; userId: string; amount: number };
+
+export type ExpenseRating = 'again' | 'ok' | 'bad';
+
+/** 지출에 각자 남기는 후기(먹은 것, 산 것) */
+export type ExpenseReview = {
+  expenseId: string;
+  userId: string;
+  rating: ExpenseRating;
+  comment: string;
+};
+
 export type Money = {
   funds: Fund[];
   expenses: Expense[];
   settlements: Settlement[];
   wishes: WishItem[];
+  contributions: Contribution[];
+  expenseReviews: ExpenseReview[];
 };
 
-export const emptyMoney: Money = { funds: [], expenses: [], settlements: [], wishes: [] };
+export const emptyMoney: Money = {
+  funds: [],
+  expenses: [],
+  settlements: [],
+  wishes: [],
+  contributions: [],
+  expenseReviews: [],
+};
 
 // ---------------------------------------------------------------------------
 // 통화
@@ -99,10 +121,50 @@ export const currencies: Currency[] = [
   { code: 'HKD', name: '홍콩 달러', symbol: 'HK$', unit: null, decimals: 2 },
   { code: 'SGD', name: '싱가포르 달러', symbol: 'S$', unit: null, decimals: 2 },
   { code: 'GBP', name: '파운드', symbol: '£', unit: null, decimals: 2 },
-  { code: 'PHP', name: '페소', symbol: '₱', unit: null, decimals: 2 },
+  { code: 'PHP', name: '필리핀 페소', symbol: '₱', unit: null, decimals: 2 },
+  { code: 'MYR', name: '링깃', symbol: 'RM', unit: null, decimals: 2 },
+  { code: 'IDR', name: '루피아', symbol: 'Rp', unit: null, decimals: 0 },
+  { code: 'MOP', name: '파타카', symbol: null, unit: '파타카', decimals: 2 },
+  { code: 'KHR', name: '리엘', symbol: null, unit: '리엘', decimals: 0 },
+  { code: 'LAK', name: '킵', symbol: null, unit: '킵', decimals: 0 },
+  { code: 'MMK', name: '짯', symbol: null, unit: '짯', decimals: 0 },
+  { code: 'MNT', name: '투그릭', symbol: null, unit: '투그릭', decimals: 0 },
+  { code: 'INR', name: '인도 루피', symbol: '₹', unit: null, decimals: 2 },
+  { code: 'NPR', name: '네팔 루피', symbol: null, unit: '루피', decimals: 2 },
+  { code: 'LKR', name: '스리랑카 루피', symbol: null, unit: '루피', decimals: 2 },
+  { code: 'MVR', name: '루피야', symbol: null, unit: '루피야', decimals: 2 },
+  { code: 'AUD', name: '호주 달러', symbol: 'A$', unit: null, decimals: 2 },
+  { code: 'NZD', name: '뉴질랜드 달러', symbol: 'NZ$', unit: null, decimals: 2 },
+  { code: 'CAD', name: '캐나다 달러', symbol: 'C$', unit: null, decimals: 2 },
+  { code: 'MXN', name: '멕시코 페소', symbol: 'MX$', unit: null, decimals: 2 },
+  { code: 'CHF', name: '스위스 프랑', symbol: null, unit: '프랑', decimals: 2 },
+  { code: 'CZK', name: '코루나', symbol: null, unit: '코루나', decimals: 2 },
+  { code: 'HUF', name: '포린트', symbol: null, unit: '포린트', decimals: 0 },
+  { code: 'PLN', name: '즈워티', symbol: null, unit: '즈워티', decimals: 2 },
+  { code: 'TRY', name: '리라', symbol: '₺', unit: null, decimals: 2 },
+  { code: 'SEK', name: '스웨덴 크로나', symbol: null, unit: '크로나', decimals: 2 },
+  { code: 'NOK', name: '노르웨이 크로네', symbol: null, unit: '크로네', decimals: 2 },
+  { code: 'DKK', name: '덴마크 크로네', symbol: null, unit: '크로네', decimals: 2 },
+  { code: 'ISK', name: '아이슬란드 크로나', symbol: null, unit: '크로나', decimals: 0 },
+  { code: 'RUB', name: '루블', symbol: null, unit: '루블', decimals: 2 },
+  { code: 'AED', name: '디르함', symbol: null, unit: '디르함', decimals: 2 },
+  { code: 'QAR', name: '카타르 리얄', symbol: null, unit: '리얄', decimals: 2 },
+  { code: 'SAR', name: '사우디 리얄', symbol: null, unit: '리얄', decimals: 2 },
+  { code: 'ILS', name: '셰켈', symbol: '₪', unit: null, decimals: 2 },
+  { code: 'JOD', name: '요르단 디나르', symbol: null, unit: '디나르', decimals: 2 },
+  { code: 'EGP', name: '이집트 파운드', symbol: 'E£', unit: null, decimals: 2 },
+  { code: 'MAD', name: '모로코 디르함', symbol: null, unit: '디르함', decimals: 2 },
+  { code: 'ZAR', name: '랜드', symbol: 'R', unit: null, decimals: 2 },
+  { code: 'UZS', name: '숨', symbol: null, unit: '숨', decimals: 0 },
+  { code: 'KZT', name: '텡게', symbol: null, unit: '텡게', decimals: 2 },
+  { code: 'GEL', name: '라리', symbol: null, unit: '라리', decimals: 2 },
+  { code: 'BRL', name: '헤알', symbol: 'R$', unit: null, decimals: 2 },
+  { code: 'ARS', name: '아르헨티나 페소', symbol: null, unit: '페소', decimals: 2 },
+  { code: 'PEN', name: '솔', symbol: 'S/', unit: null, decimals: 2 },
+  { code: 'CLP', name: '칠레 페소', symbol: null, unit: '페소', decimals: 0 },
 ];
 
-/** 목록에 없는 통화는 코드를 단위로 쓴다(1,200 AUD). */
+/** 목록에 없는 통화는 코드를 단위로 쓴다(1,200 XPF). */
 export function currencyOf(code: string): Currency {
   return (
     currencies.find((c) => c.code === code) ?? {
@@ -171,6 +233,27 @@ export function categoryLabel(category: ExpenseCategory): string {
   return expenseCategories.find((c) => c.key === category)?.label ?? '기타';
 }
 
+/** 지출 후기의 세 가지. 식비는 "또 먹을래", 나머지는 "또 할래" */
+export function expenseRatings(category: ExpenseCategory): { key: ExpenseRating; label: string }[] {
+  return [
+    { key: 'again', label: category === 'food' ? '또 먹을래' : '또 할래' },
+    { key: 'ok', label: '괜찮았어' },
+    { key: 'bad', label: '별로' },
+  ];
+}
+
+export function expenseRatingLabel(rating: ExpenseRating, category: ExpenseCategory): string {
+  return expenseRatings(category).find((r) => r.key === rating)?.label ?? '';
+}
+
+/** 한 지출의 후기를 한마디로: 또 먹을래 / 2명 또 먹을래 / 의견 갈림. 후기가 없으면 빈 글자 */
+export function expenseVerdict(reviews: ExpenseReview[], category: ExpenseCategory): string {
+  if (reviews.length === 0) return '';
+  if (new Set(reviews.map((r) => r.rating)).size > 1) return '의견 갈림';
+  const label = expenseRatingLabel(reviews[0].rating, category);
+  return reviews.length > 1 ? `${reviews.length}명 ${label}` : label;
+}
+
 export function fundKindLabel(kind: FundKind): string {
   return kind === 'cash' ? '현금' : '카드';
 }
@@ -188,8 +271,60 @@ export function fundSpent(fund: Pick<Fund, 'id'>, expenses: Expense[]): number {
 export function fundsSummary(funds: Fund[], expenses: Expense[]) {
   const ids = new Set(funds.map((f) => f.id));
   const prepared = funds.reduce((sum, f) => sum + f.amount, 0);
-  const spent = expenses.reduce((sum, e) => (e.fundId && ids.has(e.fundId) ? sum + e.amount : sum), 0);
+  const spent = expenses.reduce(
+    (sum, e) => (e.fundId && ids.has(e.fundId) ? sum + e.amount : sum),
+    0,
+  );
   return { prepared, spent, left: prepared - spent };
+}
+
+export type PoolShare = {
+  userId: string;
+  /** 공금에 넣은 돈 */
+  put: number;
+  /** 똑같이 냈을 때보다 더 낸 돈(음수면 덜 낸 돈) */
+  over: number;
+};
+
+export type PoolShares = {
+  /** 넣은 돈을 다 더한 것 */
+  total: number;
+  /** 똑같이 나눴다면 한 사람이 낼 돈 */
+  each: number;
+  /** 메이트마다(넣은 것이 없는 메이트도 0으로 들어간다) */
+  people: PoolShare[];
+  /** 모두 똑같이 냈는지 */
+  even: boolean;
+};
+
+/**
+ * 공금에 누가 얼마 넣었는지와, 똑같이 냈을 때와의 차이.
+ * 적어 둔 것이 하나도 없으면 null(모두 똑같이 냈다고 보는 지금까지의 계산 그대로).
+ * 지금 메이트가 아닌 사람이 넣은 돈도 사람 수에 넣어 계산한다.
+ */
+export function poolShares(
+  contributions: readonly Contribution[],
+  memberIds: readonly string[],
+  decimals: number,
+): PoolShares | null {
+  if (contributions.length === 0) return null;
+  const put = new Map<string, number>(memberIds.map((id) => [id, 0]));
+  for (const c of contributions) put.set(c.userId, (put.get(c.userId) ?? 0) + c.amount);
+  const total = roundTo(
+    [...put.values()].reduce((sum, v) => sum + v, 0),
+    decimals,
+  );
+  if (total <= 0) return null;
+  const each = roundTo(total / put.size, decimals);
+  const tiny = 0.5 / 10 ** decimals;
+  const people = [...put.entries()].map(([userId, amount]) => {
+    const over = roundTo(amount - total / put.size, decimals);
+    return { userId, put: roundTo(amount, decimals), over: Math.abs(over) < tiny ? 0 : over };
+  });
+  // 나눠 떨어지지 않아 생기는 1 단위 차이는 똑같이 낸 것으로 본다.
+  const unit = 1 / 10 ** decimals;
+  const even = people.every((p) => Math.abs(p.over) <= unit);
+  return { total, each, people, even };
 }
 
 export function totalSpent(expenses: Expense[]): number {
@@ -359,6 +494,32 @@ export function balanceTotals(people: PersonBalance[]) {
     else send -= person.net;
   }
   return { receive, send };
+}
+
+export type SettleStatus = {
+  /** 메이트와 주고받을 것이 하나라도 있었는지(없었으면 "정산 끝"이라고 할 것도 없다) */
+  any: boolean;
+  /** 더 주고받을 돈이 없는지 */
+  settled: boolean;
+  receive: number;
+  send: number;
+};
+
+/** 보는 사람 기준으로 이 여행의 정산이 끝났는지(지난 여행 목록의 "정산 끝 / 정산 남음") */
+export function settleStatus(
+  money: Pick<Money, 'expenses' | 'settlements'>,
+  memberIds: string[],
+  me: string,
+  decimals: number,
+): SettleStatus {
+  const people = balances(money, memberIds, me, decimals);
+  const { receive, send } = balanceTotals(people);
+  return {
+    any: people.some((person) => person.hasAny),
+    settled: receive === 0 && send === 0,
+    receive: roundTo(receive, decimals),
+    send: roundTo(send, decimals),
+  };
 }
 
 // ---------------------------------------------------------------------------

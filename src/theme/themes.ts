@@ -80,8 +80,8 @@ export type ThemeKey = keyof typeof themes;
 
 export const themeKeys = Object.keys(themes) as ThemeKey[];
 
-/** 기본 테마. 아직 확정 전이라 여기 한 줄만 바꾸면 된다. */
-export const defaultThemeKey: ThemeKey = 'rose';
+/** 기본 테마(파란색). 설정에서 한 번이라도 고른 사람은 고른 색을 그대로 쓴다. */
+export const defaultThemeKey: ThemeKey = 'sky';
 
 export function isThemeKey(value: unknown): value is ThemeKey {
   return typeof value === 'string' && value in themes;

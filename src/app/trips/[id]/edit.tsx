@@ -8,13 +8,14 @@ import { TripForm } from '@/components/trip-form';
 import { confirm } from '@/lib/dialogs';
 import { deleteTripDocs, docsSupported } from '@/lib/docs';
 import { deleteTrip, updateTrip } from '@/lib/trips';
-import { refreshTrips, useTrip } from '@/lib/use-trips';
+import { planChanged } from '@/lib/use-plan';
+import { tripChanged, useTrip } from '@/lib/use-trips';
 import { useAppTheme } from '@/theme/theme-context';
 import { base } from '@/theme/themes';
 
 /**
  * 여행 수정(시안 45). 이름, 장소, 날짜, 색, 돈 쓰는 방식을 고치고, 만든 사람은 여행을 지울 수 있다.
- * 날짜를 바꿨을 때 일정과 할 일 기한이 따라가는 것은 그 기능을 만들 때 붙인다.
+ * 날짜를 옮기면 일정은 일차 그대로 따라가고, 시간을 고정해 둔 일정에는 서버가 "날짜 확인" 표시를 붙인다.
  */
 export default function EditTripScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -27,11 +28,7 @@ export default function EditTripScreen() {
   if (!trip) {
     return (
       <View style={[styles.center, { backgroundColor: theme.background }]}>
-        {loaded ? (
-          <TripMissing />
-        ) : (
-          <ActivityIndicator color={theme.accentText} />
-        )}
+        {loaded ? <TripMissing /> : <ActivityIndicator color={theme.accentText} />}
       </View>
     );
   }
@@ -61,7 +58,7 @@ export default function EditTripScreen() {
     try {
       await deleteTrip(trip.id);
       deleteTripDocs(trip.id);
-      await refreshTrips();
+      await tripChanged(trip.id);
       router.dismissTo('/');
     } catch (e) {
       setDeleteError(e instanceof Error ? e.message : '지우지 못했어요. 다시 해 주세요.');
@@ -78,12 +75,17 @@ export default function EditTripScreen() {
         endDate: trip.endDate,
         color: trip.color,
         moneyMode: trip.moneyMode,
+        country: trip.country ?? null,
       }}
       submitLabel="저장"
-      hint="날짜를 옮기면 일정은 일차 그대로 따라가고, 할 일 기한은 새 출발일로 다시 계산돼요. 기간을 줄이면 빠지는 날의 일정은 빠지고, 장소는 가고 싶은 곳에 남아요."
-      onSubmit={async ({ nickname: _nickname, ...input }) => {
+      hint="날짜를 옮기면 일정은 일차 그대로 따라가고, 할 일 기한은 새 출발일로 다시 계산돼요. 기간을 줄이면 빠지는 날의 일정은 빠지고, 장소는 가고 싶은 곳에 남아요. 시간을 고정해 둔 일정(예약)에는 '날짜 확인' 표시가 붙어요."
+      onSubmit={async ({ nickname: _nickname, currency: _currency, ...input }) => {
         await updateTrip(trip.id, input);
-        await refreshTrips();
+        // 날짜가 바뀌면 서버가 일정을 손본다(빠지는 날, 날짜 확인). 메이트 화면도 새로 읽게 알린다.
+        if (input.startDate !== trip.startDate || input.endDate !== trip.endDate) {
+          planChanged(trip.id);
+        }
+        await tripChanged(trip.id);
         router.back();
       }}>
       {me.isOwner && (

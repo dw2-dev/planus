@@ -47,7 +47,15 @@ const p = (
 
 export const phrases: Phrase[] = [
   p('basic', '안녕하세요', 'Hello.', 'こんにちは', '콘니치와', '你好', '니하오'),
-  p('basic', '감사합니다', 'Thank you.', 'ありがとうございます', '아리가토- 고자이마스', '谢谢', '셰셰'),
+  p(
+    'basic',
+    '감사합니다',
+    'Thank you.',
+    'ありがとうございます',
+    '아리가토- 고자이마스',
+    '谢谢',
+    '셰셰',
+  ),
   p('basic', '죄송합니다', "I'm sorry.", 'すみません', '스미마센', '对不起', '뚜이부치'),
   p('basic', '저기요', 'Excuse me.', 'すみません', '스미마센', '不好意思', '부하오이쓰'),
   p(
@@ -79,7 +87,15 @@ export const phrases: Phrase[] = [
   ),
 
   p('food', '두 명이에요', 'Table for two, please.', '二人です', '후타리데스', '两位', '량 웨이'),
-  p('food', '이거 주세요', "I'll have this, please.", 'これをください', '코레오 쿠다사이', '我要这个', '워 야오 쩌거'),
+  p(
+    'food',
+    '이거 주세요',
+    "I'll have this, please.",
+    'これをください',
+    '코레오 쿠다사이',
+    '我要这个',
+    '워 야오 쩌거',
+  ),
   p(
     'food',
     '영어 메뉴 있나요?',
@@ -89,7 +105,15 @@ export const phrases: Phrase[] = [
     '有英文菜单吗？',
     '요우 잉원 차이단 마',
   ),
-  p('food', '물 좀 주세요', 'Water, please.', 'お水をください', '오미즈오 쿠다사이', '请给我水', '칭 게이 워 수이'),
+  p(
+    'food',
+    '물 좀 주세요',
+    'Water, please.',
+    'お水をください',
+    '오미즈오 쿠다사이',
+    '请给我水',
+    '칭 게이 워 수이',
+  ),
   p(
     'food',
     '알레르기가 있어요',
@@ -99,7 +123,15 @@ export const phrases: Phrase[] = [
     '我有过敏',
     '워 요우 궈민',
   ),
-  p('food', '계산해 주세요', 'Check, please.', 'お会計お願いします', '오카이케- 오네가이시마스', '买单', '마이단'),
+  p(
+    'food',
+    '계산해 주세요',
+    'Check, please.',
+    'お会計お願いします',
+    '오카이케- 오네가이시마스',
+    '买单',
+    '마이단',
+  ),
   p(
     'food',
     '카드 되나요?',
@@ -155,10 +187,34 @@ export const phrases: Phrase[] = [
     '要多长时间？',
     '야오 뚜어 창 스지엔',
   ),
-  p('move', '여기서 내릴게요', "I'll get off here.", 'ここで降ります', '코코데 오리마스', '我在这里下车', '워 짜이 쩌리 샤처'),
+  p(
+    'move',
+    '여기서 내릴게요',
+    "I'll get off here.",
+    'ここで降ります',
+    '코코데 오리마스',
+    '我在这里下车',
+    '워 짜이 쩌리 샤처',
+  ),
 
-  p('shop', '얼마예요?', 'How much is this?', 'いくらですか？', '이쿠라데스카', '多少钱？', '뚜어샤오 치엔'),
-  p('shop', '면세 되나요?', 'Can I get this tax-free?', '免税できますか？', '멘제- 데키마스카', '可以退税吗？', '커이 투이수이 마'),
+  p(
+    'shop',
+    '얼마예요?',
+    'How much is this?',
+    'いくらですか？',
+    '이쿠라데스카',
+    '多少钱？',
+    '뚜어샤오 치엔',
+  ),
+  p(
+    'shop',
+    '면세 되나요?',
+    'Can I get this tax-free?',
+    '免税できますか？',
+    '멘제- 데키마스카',
+    '可以退税吗？',
+    '커이 투이수이 마',
+  ),
   p(
     'shop',
     '입어 봐도 돼요?',
@@ -177,11 +233,43 @@ export const phrases: Phrase[] = [
     '有别的颜色吗？',
     '요우 비에더 옌써 마',
   ),
-  p('shop', '봉투 주세요', 'A bag, please.', '袋をください', '후쿠로오 쿠다사이', '请给我袋子', '칭 게이 워 따이즈'),
-  p('shop', '그냥 볼게요', "I'm just looking.", '見ているだけです', '미테이루 다케데스', '我只是看看', '워 즈스 칸칸'),
+  p(
+    'shop',
+    '봉투 주세요',
+    'A bag, please.',
+    '袋をください',
+    '후쿠로오 쿠다사이',
+    '请给我袋子',
+    '칭 게이 워 따이즈',
+  ),
+  p(
+    'shop',
+    '그냥 볼게요',
+    "I'm just looking.",
+    '見ているだけです',
+    '미테이루 다케데스',
+    '我只是看看',
+    '워 즈스 칸칸',
+  ),
 
-  p('help', '도와주세요', 'Please help me.', '助けてください', '타스케테 쿠다사이', '请帮帮我', '칭 방방 워'),
-  p('help', '몸이 안 좋아요', "I don't feel well.", '具合が悪いです', '구아이가 와루이데스', '我不舒服', '워 뿌 수푸'),
+  p(
+    'help',
+    '도와주세요',
+    'Please help me.',
+    '助けてください',
+    '타스케테 쿠다사이',
+    '请帮帮我',
+    '칭 방방 워',
+  ),
+  p(
+    'help',
+    '몸이 안 좋아요',
+    "I don't feel well.",
+    '具合が悪いです',
+    '구아이가 와루이데스',
+    '我不舒服',
+    '워 뿌 수푸',
+  ),
   p(
     'help',
     '병원이 어디예요?',
@@ -209,17 +297,28 @@ export const phrases: Phrase[] = [
     '请叫警察',
     '칭 쟈오 징차',
   ),
-  p('help', '길을 잃었어요', "I'm lost.", '道に迷いました', '미치니 마요이마시타', '我迷路了', '워 미루 러'),
+  p(
+    'help',
+    '길을 잃었어요',
+    "I'm lost.",
+    '道に迷いました',
+    '미치니 마요이마시타',
+    '我迷路了',
+    '워 미루 러',
+  ),
 ];
 
 /** 그 말로 보여 줄 글과 소리. 영어만 고르면 영어가 큰 글이 된다. */
-export function localText(phrase: Phrase, lang: PhraseLang): { text: string; sound: string | null } {
+export function localText(
+  phrase: Phrase,
+  lang: PhraseLang,
+): { text: string; sound: string | null } {
   if (lang === 'ja') return { text: phrase.ja, sound: phrase.jaSound };
   if (lang === 'zh') return { text: phrase.zh, sound: phrase.zhSound };
   return { text: phrase.en, sound: null };
 }
 
-/** 통화로 여행하는 나라의 말을 짐작한다. 엔이면 일본어, 위안·대만 달러·홍콩 달러면 중국어 */
+/** 나라를 모를 때 통화로 말을 짐작한다. 엔이면 일본어, 위안·대만 달러·홍콩 달러면 중국어 */
 export function guessLang(currency: string): PhraseLang {
   if (currency === 'JPY') return 'ja';
   if (currency === 'CNY' || currency === 'TWD' || currency === 'HKD') return 'zh';
@@ -228,12 +327,57 @@ export function guessLang(currency: string): PhraseLang {
 
 const key = (tripId: string) => `planus.phraseLang.${tripId}`;
 
-/** 이 여행에서 고른 말. 고른 적이 없으면 통화로 짐작한다. 이 폰에만 남는다. */
-export function readLang(tripId: string, currency: string): PhraseLang {
+/** 이 여행에서 고른 말. 고른 적이 없으면 여행하는 나라로 짐작한 말(guess)을 쓴다. 이 폰에만 남는다. */
+export function readLang(tripId: string, guess: PhraseLang): PhraseLang {
   const saved = readLocal(key(tripId));
-  return saved === 'ja' || saved === 'zh' || saved === 'en' ? saved : guessLang(currency);
+  return saved === 'ja' || saved === 'zh' || saved === 'en' ? saved : guess;
 }
 
 export function saveLang(tripId: string, lang: PhraseLang): void {
   writeLocal(key(tripId), lang);
+}
+
+/** 소리로 들려줄 때 폰의 읽어 주기 기능에 넘기는 말 코드 */
+export function speechLang(lang: PhraseLang): string {
+  if (lang === 'ja') return 'ja-JP';
+  if (lang === 'zh') return 'zh-CN';
+  return 'en-US';
+}
+
+// ---------------------------------------------------------------------------
+// 내 문장: 내가 적어 둔 문장. 이 폰에만 남고 서버에는 가지 않는다.
+// ---------------------------------------------------------------------------
+
+export type MyPhrase = {
+  id: string;
+  /** 어느 말로 적었는지 */
+  lang: PhraseLang;
+  /** 한국어 뜻 */
+  ko: string;
+  /** 상대에게 보여 줄 문장 */
+  text: string;
+};
+
+const MY_KEY = 'planus.myPhrases';
+export const MY_PHRASE_MAX = 100;
+
+export function readMyPhrases(): MyPhrase[] {
+  try {
+    const saved = JSON.parse(readLocal(MY_KEY) ?? '[]') as unknown;
+    if (!Array.isArray(saved)) return [];
+    return saved.filter(
+      (item): item is MyPhrase =>
+        !!item &&
+        typeof item.id === 'string' &&
+        typeof item.ko === 'string' &&
+        typeof item.text === 'string' &&
+        (item.lang === 'ja' || item.lang === 'zh' || item.lang === 'en'),
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveMyPhrases(list: MyPhrase[]): void {
+  writeLocal(MY_KEY, JSON.stringify(list.slice(0, MY_PHRASE_MAX)));
 }

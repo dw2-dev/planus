@@ -24,11 +24,20 @@ type Props = {
   selection?: { start: DateKey | null; end: DateKey | null };
   /** 주면 날짜를 누를 수 있다 */
   onPressDay?: (key: DateKey) => void;
+  /** 하루씩 따로 고른 날(가능한 날짜 고르기). 동그라미로 칠한다. */
+  pickedDays?: ReadonlySet<DateKey>;
+  /** 날짜 아래에 붙이는 작은 글자(그날 되는 사람 수). strong이면 칸을 옅게 칠한다(모두 되는 날). */
+  dayNotes?: ReadonlyMap<DateKey, { text: string; strong?: boolean }>;
+  /** 이 날보다 앞은 흐리게 보이고 누를 수 없다 */
+  minDay?: DateKey;
 };
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
-/** 한 달 달력. 홈에서는 여행 기간을 막대로 보여 주고, 날짜 고르기에서는 누른 기간을 칠한다. */
+/**
+ * 한 달 달력. 홈에서는 여행 기간을 막대로 보여 주고, 날짜 고르기에서는 누른 기간을 칠한다.
+ * 가능한 날짜 고르기에서는 하루씩 고른 날과 그날 되는 사람 수를 같이 보여 준다.
+ */
 export function MonthCalendar({
   year,
   month,
@@ -37,6 +46,9 @@ export function MonthCalendar({
   bars = [],
   selection,
   onPressDay,
+  pickedDays,
+  dayNotes,
+  minDay,
 }: Props) {
   const { theme } = useAppTheme();
 
@@ -58,7 +70,8 @@ export function MonthCalendar({
     onChangeMonth(next.year, next.month);
   };
 
-  const cellHeight = onPressDay ? 44 : 40;
+  // 날짜 아래에 글자를 붙일 때는 그만큼 칸을 키운다.
+  const cellHeight = dayNotes ? 48 : onPressDay ? 44 : 40;
 
   return (
     <View>
@@ -99,7 +112,9 @@ export function MonthCalendar({
             const dayBars = visibleBars.filter((bar) => bar.start <= key && key <= bar.end);
             const isStart = selection?.start === key;
             const isEnd = selection?.end === key;
-            const picked = isStart || isEnd;
+            const picked = isStart || isEnd || !!pickedDays?.has(key);
+            const note = dayNotes?.get(key);
+            const tooEarly = !!minDay && key < minDay;
             const between =
               !!selection?.start && !!selection.end && selection.start < key && key < selection.end;
             const isToday = key === today;
@@ -117,10 +132,22 @@ export function MonthCalendar({
                     column === 0 && styles.sunday,
                     (dayBars.length > 0 || isToday) && styles.bold,
                     picked && { color: theme.onAccent, fontWeight: '700' },
+                    tooEarly && !picked && styles.faded,
                   ]}>
                   {day}
                 </Text>
               </View>
+            );
+
+            const noteLine = dayNotes && (
+              <Text
+                style={[
+                  styles.note,
+                  note?.strong && { color: theme.accentText, fontWeight: '700' },
+                ]}
+                numberOfLines={1}>
+                {note?.text ?? ' '}
+              </Text>
             );
 
             const marks = (
@@ -142,14 +169,16 @@ export function MonthCalendar({
             const cellStyle = [
               styles.cell,
               { height: cellHeight },
-              between && { backgroundColor: theme.tint },
+              (between || note?.strong) && { backgroundColor: theme.tint },
+              note?.strong && !between && styles.strongCell,
             ];
 
             if (!onPressDay) {
               return (
-                <View key={column} style={cellStyle}>
+                <View key={column} style={[cellStyle, dayNotes && styles.pressCell]}>
                   {number}
-                  {marks}
+                  {noteLine}
+                  {!dayNotes && marks}
                 </View>
               );
             }
@@ -159,10 +188,12 @@ export function MonthCalendar({
                 key={column}
                 style={[cellStyle, styles.pressCell]}
                 onPress={() => onPressDay(key)}
+                disabled={tooEarly}
                 accessibilityRole="button"
-                accessibilityLabel={`${month + 1}월 ${day}일`}
-                accessibilityState={{ selected: picked }}>
+                accessibilityLabel={`${month + 1}월 ${day}일${note ? `, ${note.text}` : ''}`}
+                accessibilityState={{ selected: picked, disabled: tooEarly }}>
                 {number}
+                {noteLine}
               </Pressable>
             );
           })}
@@ -205,6 +236,9 @@ const styles = StyleSheet.create({
   },
   number: { fontSize: 14, color: base.ink },
   bold: { fontWeight: '700' },
+  faded: { color: '#B6BDC8' },
+  note: { fontSize: 10, lineHeight: 13, textAlign: 'center', color: base.sub },
+  strongCell: { borderRadius: 10 },
   bars: { marginTop: 1, gap: 1 },
   bar: { height: 6 },
   barThin: { height: 3 },

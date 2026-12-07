@@ -3,14 +3,25 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ErrorBox, PrimaryButton } from '@/components/form';
-import { formatDuration, shownPlace, stopsOfDay, updateStop, type Plan, type Stop } from '@/lib/itinerary';
+import {
+  deleteStop,
+  formatDuration,
+  shownPlace,
+  stopsOfDay,
+  updateStop,
+  type Plan,
+  type Stop,
+} from '@/lib/itinerary';
 import { canShorten, nowMinutes, planLate, suggestLate, type LateMode } from '@/lib/today';
 import { planChanged, usePlan } from '@/lib/use-plan';
 import { useTrip } from '@/lib/use-trips';
 import { useAppTheme } from '@/theme/theme-context';
 import { base } from '@/theme/themes';
 
-/** 늦어졌어요(시안 44). 얼마나 늦는지 정하고, 뒤 일정을 미루거나 머무는 시간을 줄인다. */
+/** 만회하는 방법. skip은 이 일정을 빼고 다음 장소로 바로 간다. */
+type Choice = LateMode | 'skip';
+
+/** 늦어졌어요(시안 44). 얼마나 늦는지 정하고, 뒤 일정을 미루거나 머무는 시간을 줄이거나 한 곳을 건너뛴다. */
 export default function LateScreen() {
   const params = useLocalSearchParams<{ id: string; stop?: string }>();
   const router = useRouter();
@@ -40,7 +51,13 @@ export default function LateScreen() {
   return (
     <>
       <Stack.Screen options={{ title: '늦어졌어요' }} />
-      <LateForm key={stop.id} tripId={trip.id} plan={plan} stop={stop} onDone={() => router.back()} />
+      <LateForm
+        key={stop.id}
+        tripId={trip.id}
+        plan={plan}
+        stop={stop}
+        onDone={() => router.back()}
+      />
     </>
   );
 }
@@ -57,15 +74,18 @@ function LateForm({ tripId, plan, stop, onDone }: FormProps) {
   // 지금 출발하면 얼마나 늦는지로 처음 값을 넣어 둔다. 늦지 않으면 10분부터.
   const [suggested] = useState(() => suggestLate(stop, previous, nowMinutes()));
   const [minutes, setMinutes] = useState(suggested > 0 ? Math.min(suggested, 180) : 10);
-  const [mode, setMode] = useState<LateMode>('push');
+  const [mode, setMode] = useState<Choice>('push');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const shortenOk = canShorten(stop, minutes);
-  const actual: LateMode = mode === 'shorten' && !shortenOk ? 'push' : mode;
-  const changes = planLate(stops, stop.id, minutes, actual);
+  const actual: Choice = mode === 'shorten' && !shortenOk ? 'push' : mode;
+  const skipping = actual === 'skip';
+  const next = index >= 0 ? stops[index + 1] : undefined;
+  // 건너뛸 때는 시각을 하나도 안 바꾼다(늦은 분을 0으로 두고 계산해서 그대로 보여 준다).
+  const changes = planLate(stops, stop.id, skipping ? 0 : minutes, skipping ? 'push' : actual);
   const changed = changes.filter((c) => c.changed);
-  const short = changes.filter((c) => c.shortBy > 0);
+  const short = skipping ? [] : changes.filter((c) => c.shortBy > 0);
 
   const step = (delta: number) => setMinutes((m) => Math.min(Math.max(m + delta, 5), 180));
 
@@ -73,7 +93,8 @@ function LateForm({ tripId, plan, stop, onDone }: FormProps) {
     setError(null);
     setBusy(true);
     try {
-      for (const change of changed) {
+      if (skipping) await deleteStop(stop.id);
+      for (const change of skipping ? [] : changed) {
         const s = change.stop;
         await updateStop(s.id, {
           placeId: s.placeId,
@@ -96,7 +117,7 @@ function LateForm({ tripId, plan, stop, onDone }: FormProps) {
     }
   };
 
-  const options: { key: LateMode; title: string; detail: string; off?: boolean }[] = [
+  const options: { key: Choice; title: string; detail: string; off?: boolean }[] = [
     {
       key: 'push',
       title: '뒤 일정을 모두 미루기',
@@ -111,6 +132,13 @@ function LateForm({ tripId, plan, stop, onDone }: FormProps) {
           ? '머무는 시간을 적어 둔 일정에서만 쓸 수 있어요.'
           : '머무는 시간이 너무 짧아져서 쓸 수 없어요.',
       off: !shortenOk,
+    },
+    {
+      key: 'skip',
+      title: '한 곳 건너뛰기',
+      detail: next
+        ? `"${nameOf(stop)}" 일정을 빼고 "${nameOf(next)}" 일정으로 바로 가요. 장소는 가고 싶은 곳에 남아요.`
+        : `"${nameOf(stop)}" 일정을 빼요. 장소는 가고 싶은 곳에 남아요.`,
     },
   ];
 
@@ -181,39 +209,49 @@ function LateForm({ tripId, plan, stop, onDone }: FormProps) {
         <Text style={styles.title}>이렇게 바뀌어요</Text>
         {changes
           .filter((c) => c.stop.arriveTime)
-          .map((change) => (
-            <View key={change.stop.id} style={styles.row}>
-              <View style={styles.times}>
-                {change.changed && change.arriveTime !== change.stop.arriveTime && (
-                  <Text style={styles.oldTime}>{change.stop.arriveTime}</Text>
-                )}
-                <Text style={[styles.time, change.changed && { color: theme.accentText }]}>
-                  {change.arriveTime}
-                </Text>
-              </View>
-              <View style={styles.rowText}>
-                <Text style={styles.rowName} numberOfLines={1}>
-                  {nameOf(change.stop)}
-                </Text>
-                {change.fixed && (
-                  <Text style={[styles.small, change.shortBy > 0 && { color: base.warning }]}>
-                    {change.shortBy > 0
-                      ? `시간 고정 · 이대로면 ${formatDuration(change.shortBy)} 모자라요`
-                      : '시간 고정이라 그대로예요'}
+          .map((change) => {
+            const skipped = skipping && change.stop.id === stop.id;
+            return (
+              <View key={change.stop.id} style={styles.row}>
+                <View style={styles.times}>
+                  {change.changed && change.arriveTime !== change.stop.arriveTime && (
+                    <Text style={styles.oldTime}>{change.stop.arriveTime}</Text>
+                  )}
+                  <Text
+                    style={[
+                      styles.time,
+                      change.changed && { color: theme.accentText },
+                      skipped && styles.skipped,
+                    ]}>
+                    {change.arriveTime}
                   </Text>
-                )}
-                {!change.fixed && change.stayMinutes !== change.stop.stayMinutes && (
-                  <Text style={styles.small}>
-                    머무는 시간 {formatDuration(change.stop.stayMinutes ?? 0)} →{' '}
-                    {formatDuration(change.stayMinutes ?? 0)}
+                </View>
+                <View style={styles.rowText}>
+                  <Text style={[styles.rowName, skipped && styles.skipped]} numberOfLines={1}>
+                    {nameOf(change.stop)}
                   </Text>
-                )}
+                  {skipped && <Text style={styles.small}>일정에서 빠져요</Text>}
+                  {!skipped && change.fixed && (
+                    <Text style={[styles.small, change.shortBy > 0 && { color: base.warning }]}>
+                      {change.shortBy > 0
+                        ? `시간 고정 · 이대로면 ${formatDuration(change.shortBy)} 모자라요`
+                        : '시간 고정이라 그대로예요'}
+                    </Text>
+                  )}
+                  {!change.fixed && change.stayMinutes !== change.stop.stayMinutes && (
+                    <Text style={styles.small}>
+                      머무는 시간 {formatDuration(change.stop.stayMinutes ?? 0)} →{' '}
+                      {formatDuration(change.stayMinutes ?? 0)}
+                    </Text>
+                  )}
+                </View>
               </View>
-            </View>
-          ))}
+            );
+          })}
         {short.length > 0 && (
           <Text style={styles.warning}>
-            시간을 고정한 일정에 못 맞춰요. 앞 일정에서 머무는 시간을 줄이거나, 일정에서 직접 고쳐 주세요.
+            시간을 고정한 일정에 못 맞춰요. 앞 일정에서 머무는 시간을 줄이거나, 일정에서 직접 고쳐
+            주세요.
           </Text>
         )}
       </View>
@@ -222,10 +260,10 @@ function LateForm({ tripId, plan, stop, onDone }: FormProps) {
 
       <ErrorBox message={error} />
       <PrimaryButton
-        label={`일정 ${changed.length}개 이렇게 바꾸기`}
+        label={skipping ? '이 일정 빼기' : `일정 ${changed.length}개 이렇게 바꾸기`}
         onPress={save}
         busy={busy}
-        disabled={changed.length === 0}
+        disabled={!skipping && changed.length === 0}
       />
     </ScrollView>
   );
@@ -235,7 +273,13 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   missing: { fontSize: 15, color: base.sub, textAlign: 'center' },
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 32, gap: 12 },
-  card: { backgroundColor: base.card, borderRadius: 20, paddingVertical: 14, paddingHorizontal: 16, gap: 8 },
+  card: {
+    backgroundColor: base.card,
+    borderRadius: 20,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    gap: 8,
+  },
   small: { fontSize: 12, color: base.sub },
   big: { fontSize: 22, fontWeight: '700', color: base.ink },
   title: { fontSize: 15, fontWeight: '700', color: base.ink },
@@ -269,6 +313,7 @@ const styles = StyleSheet.create({
   time: { fontSize: 14, fontWeight: '700', color: base.ink },
   rowText: { flex: 1, minWidth: 0, gap: 1 },
   rowName: { fontSize: 15, color: base.ink },
+  skipped: { color: base.sub, textDecorationLine: 'line-through' },
   warning: { fontSize: 12, color: base.warning },
   note: { fontSize: 12, color: base.sub, textAlign: 'center' },
 });

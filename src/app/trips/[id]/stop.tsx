@@ -20,10 +20,13 @@ import {
   addPlace,
   addStop,
   closedWarning,
+  confirmStopDate,
   dayCount,
+  MAX_PLAN_DAYS,
   dayDate,
   deleteStop,
   formatDuration,
+  parseDuration,
   fromMinutes,
   moveModes,
   parseTimeInput,
@@ -43,11 +46,28 @@ import { useTrip } from '@/lib/use-trips';
 import { useAppTheme } from '@/theme/theme-context';
 import { base } from '@/theme/themes';
 
-const stayOptions = [30, 60, 90, 120, 180];
+const stayOptions: { minutes: number; label?: string }[] = [
+  { minutes: 15 },
+  { minutes: 30 },
+  { minutes: 45 },
+  { minutes: 60 },
+  { minutes: 90 },
+  { minutes: 120 },
+  { minutes: 180 },
+  { minutes: 240 },
+  { minutes: 300, label: '반나절 · 5시간' },
+  { minutes: 540, label: '하루 종일 · 9시간' },
+];
+const isStayOption = (minutes: number) => stayOptions.some((o) => o.minutes === minutes);
 
 /** 일정에 장소를 넣거나 고친다(시안 27). 이동수단과 걸리는 시간은 직접 적는다. */
 export default function StopScreen() {
-  const params = useLocalSearchParams<{ id: string; stop?: string; day?: string; place?: string }>();
+  const params = useLocalSearchParams<{
+    id: string;
+    stop?: string;
+    day?: string;
+    place?: string;
+  }>();
   const router = useRouter();
   const { theme } = useAppTheme();
   const { trip, me, loaded: tripLoaded } = useTrip(params.id);
@@ -97,14 +117,26 @@ type FormProps = {
 
 function StopForm({ trip, plan, initial, defaultDay, defaultPlaceId, onDone }: FormProps) {
   const { theme } = useAppTheme();
-  const days = dayCount(trip, plan.stops);
+  // 날짜를 못 정한 여행은 넣어 둔 날과 지금 넣으려는 날, 그리고 그다음 날 하나까지 고를 수 있다.
+  const undated = !trip.startDate || !trip.endDate;
+  const filled = dayCount(trip, plan.stops);
+  const days = undated
+    ? Math.min(Math.max(filled, defaultDay, initial?.day ?? 0) + 1, MAX_PLAN_DAYS)
+    : filled;
   const initialPlanB = initial ? plan.planBs.find((b) => b.stopId === initial.id) : undefined;
 
   const [placeId, setPlaceId] = useState<string | null>(initial?.placeId ?? defaultPlaceId ?? null);
   const [placeName, setPlaceName] = useState('');
   const [day, setDay] = useState(Math.min(Math.max(initial?.day ?? defaultDay, 1), days));
   const [time, setTime] = useState(initial?.arriveTime ?? '');
-  const [stay, setStay] = useState<number | null>(initial ? initial.stayMinutes : 60);
+  // 고른 칸에 없는 시간(직접 적은 시간)은 "직접 입력"으로 열어 둔다.
+  const startsCustom =
+    !!initial && initial.stayMinutes !== null && !isStayOption(initial.stayMinutes);
+  const [picked, setPicked] = useState<number | null>(initial ? initial.stayMinutes : 60);
+  const [customStay, setCustomStay] = useState(startsCustom);
+  const [stayText, setStayText] = useState(
+    startsCustom && initial?.stayMinutes ? formatDuration(initial.stayMinutes) : '',
+  );
   const [timeFixed, setTimeFixed] = useState(initial?.timeFixed ?? false);
   const [mode, setMode] = useState<MoveMode | null>(initial?.nextMode ?? null);
   const [minutes, setMinutes] = useState(
@@ -117,6 +149,22 @@ function StopForm({ trip, plan, initial, defaultDay, defaultPlaceId, onDone }: F
   const [altName, setAltName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // "확인했어요"를 누르면 바로 숨긴다. 실패하면 다시 보여 준다.
+  const [dateChecked, setDateChecked] = useState(false);
+  const needsDateCheck = !!initial?.dateCheck && !dateChecked;
+
+  const confirmDate = async () => {
+    if (!initial) return;
+    setError(null);
+    setDateChecked(true);
+    try {
+      await confirmStopDate(initial.id);
+    } catch (e) {
+      setDateChecked(false);
+      setError(e instanceof Error ? e.message : '바꾸지 못했어요. 다시 해 주세요.');
+    }
+    await planChanged(trip.id);
+  };
 
   const place = plan.places.find((p) => p.id === placeId);
   const date = dayDate(trip, day);
@@ -129,6 +177,8 @@ function StopForm({ trip, plan, initial, defaultDay, defaultPlaceId, onDone }: F
   const arrive = time.trim() ? parseTimeInput(time) : null;
   const timeInvalid = !!time.trim() && !arrive;
   const moveMinutes = mode && minutes.trim() ? Number(minutes.replace(/[^0-9]/g, '')) : null;
+  const stay = customStay ? parseDuration(stayText) : picked;
+  const stayInvalid = customStay && stay === null;
 
   // 같은 날, 이 일정 바로 다음에 가는 곳
   const next = arrive
@@ -137,17 +187,19 @@ function StopForm({ trip, plan, initial, defaultDay, defaultPlaceId, onDone }: F
       )
     : undefined;
   const nextPlace = next ? plan.places.find((p) => p.id === next.placeId) : undefined;
-  const slack = slackToNext({ arriveTime: arrive, stayMinutes: stay, nextMinutes: moveMinutes }, next);
-
-  const stays = [...stayOptions];
-  if (stay !== null && !stays.includes(stay)) stays.push(stay);
-  stays.sort((a, b) => a - b);
+  const slack = slackToNext(
+    { arriveTime: arrive, stayMinutes: stay, nextMinutes: moveMinutes },
+    next,
+  );
 
   const alternatives = plan.places.filter((p) => p.id !== placeId);
 
   const save = async () => {
     if (!placeId && !typed) return setError('어디로 갈지 적어 주세요.');
     if (timeInvalid) return setError('도착 시각을 09:30처럼 적어 주세요.');
+    if (stayInvalid) {
+      return setError('머무는 시간을 "2시간 30분"이나 "150"(분)처럼 적어 주세요. 하루까지 돼요.');
+    }
     if (moveMinutes !== null && (!Number.isInteger(moveMinutes) || moveMinutes > 1440)) {
       return setError('걸리는 시간은 분으로 적어 주세요.');
     }
@@ -214,6 +266,20 @@ function StopForm({ trip, plan, initial, defaultDay, defaultPlaceId, onDone }: F
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={90}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {needsDateCheck && (
+          <View style={styles.dateCheck} accessibilityRole="alert">
+            <Text style={styles.dateCheckTitle}>날짜 확인</Text>
+            <Text style={styles.dateCheckText}>
+              여행 날짜를 옮겼어요. 시간을 고정해 둔 예약이라 날짜를 바꿔야 하는지 확인해 주세요.
+            </Text>
+            <Pressable
+              style={styles.dateCheckButton}
+              onPress={confirmDate}
+              accessibilityRole="button">
+              <Text style={styles.dateCheckButtonLabel}>확인했어요</Text>
+            </Pressable>
+          </View>
+        )}
         {place ? (
           <View style={styles.placeCard}>
             <View style={styles.placeText}>
@@ -285,7 +351,9 @@ function StopForm({ trip, plan, initial, defaultDay, defaultPlaceId, onDone }: F
               );
             })}
           </ScrollView>
-          {closed && <Text style={styles.warning}>{closed} · 다른 날로 옮기거나 플랜 B를 정해 두세요</Text>}
+          {closed && (
+            <Text style={styles.warning}>{closed} · 다른 날로 옮기거나 플랜 B를 정해 두세요</Text>
+          )}
         </View>
 
         <View style={styles.timeRow}>
@@ -313,16 +381,49 @@ function StopForm({ trip, plan, initial, defaultDay, defaultPlaceId, onDone }: F
         <View style={styles.group}>
           <Label>머무는 시간</Label>
           <View style={styles.chips} accessibilityRole="radiogroup">
-            {stays.map((value) => (
+            {stayOptions.map((option) => (
               <Chip
-                key={value}
-                label={formatDuration(value)}
-                selected={stay === value}
-                onPress={() => setStay(value)}
+                key={option.minutes}
+                label={option.label ?? formatDuration(option.minutes)}
+                selected={!customStay && picked === option.minutes}
+                onPress={() => {
+                  setCustomStay(false);
+                  setPicked(option.minutes);
+                }}
               />
             ))}
-            <Chip label="정하지 않음" selected={stay === null} onPress={() => setStay(null)} />
+            <Chip label="직접 입력" selected={customStay} onPress={() => setCustomStay(true)} />
+            <Chip
+              label="정하지 않음"
+              selected={!customStay && picked === null}
+              onPress={() => {
+                setCustomStay(false);
+                setPicked(null);
+              }}
+            />
           </View>
+          {customStay && (
+            <>
+              <Field
+                label="머무는 시간 직접 적기"
+                value={stayText}
+                onChangeText={setStayText}
+                placeholder="2시간 30분 또는 150"
+                maxLength={12}
+              />
+              <Text
+                style={[
+                  styles.timeNote,
+                  !!stayText.trim() && stayInvalid && { color: base.danger },
+                ]}>
+                {stay !== null
+                  ? `${formatDuration(stay)} 머물러요`
+                  : stayText.trim()
+                    ? '"2시간 30분", "2:30", "150"(분)처럼 적어 주세요. 하루까지 돼요'
+                    : '분으로 적거나 "2시간 30분"처럼 적어요'}
+              </Text>
+            </>
+          )}
         </View>
 
         <View style={styles.switchRow}>
@@ -339,7 +440,11 @@ function StopForm({ trip, plan, initial, defaultDay, defaultPlaceId, onDone }: F
         </View>
 
         <View style={styles.group}>
-          <Label>{nextPlace ? `다음 장소 ${nextPlace.name}까지 어떻게 갈까요` : '다음 장소까지 어떻게 갈까요'}</Label>
+          <Label>
+            {nextPlace
+              ? `다음 장소 ${nextPlace.name}까지 어떻게 갈까요`
+              : '다음 장소까지 어떻게 갈까요'}
+          </Label>
           <View style={styles.chips} accessibilityRole="radiogroup">
             {moveModes.map((option) => (
               <Chip
@@ -436,6 +541,11 @@ const styles = StyleSheet.create({
   sub: { fontSize: 12, color: base.sub },
   late: { fontWeight: '700', color: base.danger },
   warning: { fontSize: 13, fontWeight: '500', color: base.warning },
+  dateCheck: { padding: 14, borderRadius: 16, backgroundColor: base.warningTint, gap: 4 },
+  dateCheckTitle: { fontSize: 14, fontWeight: '700', color: base.warning },
+  dateCheckText: { fontSize: 13, lineHeight: 19, color: base.ink },
+  dateCheckButton: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  dateCheckButtonLabel: { fontSize: 14, fontWeight: '700', color: base.warning },
   placeCard: {
     flexDirection: 'row',
     alignItems: 'center',

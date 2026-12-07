@@ -1,10 +1,11 @@
 /** 한 여행의 일정(장소, 타임라인, 플랜 B, 후기)을 화면들이 함께 쓴다. 틀은 trip-store에 있다. */
 import { emptyPlan, fetchPlan, type Plan } from '@/lib/itinerary';
+import { overlayPlan } from '@/lib/outbox';
 import { createTripStore, type Loadable } from '@/lib/trip-store';
 
 export type PlanState = Loadable<Plan>;
 
-const store = createTripStore<Plan>('plan', fetchPlan, emptyPlan);
+const store = createTripStore<Plan>('plan', fetchPlan, emptyPlan, overlayPlan);
 
 export const refreshPlan = store.refresh;
 

@@ -14,11 +14,13 @@ import {
   currencyOf,
   deleteSettlement,
   formatMoney,
+  poolShares,
   type DueItem,
   type Money,
   type PersonBalance,
   type Settlement,
 } from '@/lib/money';
+import { isPendingId } from '@/lib/outbox';
 import type { Member, Trip } from '@/lib/trips';
 import { moneyChanged, patchMoney } from '@/lib/use-money';
 import { useAppTheme } from '@/theme/theme-context';
@@ -36,7 +38,9 @@ function monthDay(date: DateKey): string {
  * 정산(시안 20, 30, 31, 48). 보는 사람 기준으로 메이트 한 사람이 한 줄이다.
  * 항목마다 주고받았다고 체크하고, 항목과 상관없이 보낸 돈은 금액만 따로 적는다.
  */
-export function SettleList({ trip, money, me }: Props) {
+export function SettleList({ trip, money: all, me }: Props) {
+  // 아직 서버에 안 올라간 지출은 정산에 넣지 않는다(올라간 뒤에 계산된다).
+  const money = { ...all, expenses: all.expenses.filter((e) => !isPendingId(e.id)) };
   const code = trip.currency;
   const decimals = currencyOf(code).decimals;
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +62,12 @@ export function SettleList({ trip, money, me }: Props) {
   const open = people.filter((p) => !p.done);
   const done = people.filter((p) => p.done && p.hasAny);
   const none = people.filter((p) => !p.hasAny);
+  // 공금에 누가 얼마 넣었는지 적어 뒀을 때만 보여 준다.
+  const pool = poolShares(
+    money.contributions,
+    trip.members.map((m) => m.userId),
+    decimals,
+  );
   // 사람이 적으면 처음부터 펼쳐 두고, 많으면 한 줄씩 접어 둔다.
   const openByDefault = open.length <= 2;
 
@@ -65,7 +75,9 @@ export function SettleList({ trip, money, me }: Props) {
     return (
       <View style={styles.card}>
         <Text style={styles.title}>혼자 가는 여행이에요</Text>
-        <Text style={styles.small}>메이트가 들어오면 누가 누구에게 얼마를 줄지 여기에 계산돼요.</Text>
+        <Text style={styles.small}>
+          메이트가 들어오면 누가 누구에게 얼마를 줄지 여기에 계산돼요.
+        </Text>
       </View>
     );
   }
@@ -161,6 +173,32 @@ export function SettleList({ trip, money, me }: Props) {
 
       <ErrorBox message={error} />
 
+      {pool && (
+        <View style={styles.card}>
+          <Text style={styles.title}>공금에 넣은 돈</Text>
+          {pool.people.map((p) => (
+            <View key={p.userId} style={styles.poolRow}>
+              <Text style={[styles.itemTitle, styles.poolName]} numberOfLines={1}>
+                {nameOf(p.userId)}
+              </Text>
+              <Text style={styles.small}>
+                {p.over > 0
+                  ? `${formatMoney(p.over, code)} 더 냄`
+                  : p.over < 0
+                    ? `${formatMoney(-p.over, code)} 덜 냄`
+                    : '똑같이 냄'}
+              </Text>
+              <Text style={styles.itemAmount}>{formatMoney(p.put, code)}</Text>
+            </View>
+          ))}
+          <Text style={styles.small}>
+            {pool.even
+              ? `모두 똑같이 넣었어요. 한 사람 ${formatMoney(pool.each, code)}`
+              : `똑같이 나누면 한 사람 ${formatMoney(pool.each, code)}예요. 아래 계산은 공금을 똑같이 냈다고 보고 한 것이라, 덜 낸 사람이 더 낸 사람에게 차이만큼 따로 주면 맞아요.`}
+          </Text>
+        </View>
+      )}
+
       {open.length === 0 && done.length === 0 && (
         <View style={styles.card}>
           <Text style={styles.title}>주고받을 돈이 없어요</Text>
@@ -245,17 +283,14 @@ function PersonCard({
             {name}
           </Text>
           <Text style={styles.small}>
-            {left > 0 ? `안 끝난 항목 ${left}개` : '항목을 모두 체크했어요'} · {expanded ? '접기' : '펼치기'}
+            {left > 0 ? `안 끝난 항목 ${left}개` : '항목을 모두 체크했어요'} ·{' '}
+            {expanded ? '접기' : '펼치기'}
           </Text>
         </View>
         <View style={styles.personRight}>
           <Text style={styles.small}>{state}</Text>
           {person.net !== 0 && (
-            <Text
-              style={[
-                styles.net,
-                { color: person.net > 0 ? theme.accentText : base.ink },
-              ]}>
+            <Text style={[styles.net, { color: person.net > 0 ? theme.accentText : base.ink }]}>
               {formatMoney(Math.abs(person.net), code)}
             </Text>
           )}
@@ -347,7 +382,13 @@ function PersonCard({
 
 const styles = StyleSheet.create({
   wrap: { gap: 10 },
-  card: { backgroundColor: base.card, borderRadius: 20, paddingVertical: 14, paddingHorizontal: 16, gap: 6 },
+  card: {
+    backgroundColor: base.card,
+    borderRadius: 20,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    gap: 6,
+  },
   title: { fontSize: 15, fontWeight: '700', color: base.ink },
   small: { fontSize: 12, color: base.sub },
   stats: { flexDirection: 'row', gap: 8 },
@@ -367,6 +408,8 @@ const styles = StyleSheet.create({
   items: { gap: 2, borderTopWidth: 1, borderTopColor: base.line, paddingTop: 6 },
   item: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6 },
   itemText: { flex: 1, minWidth: 0, gap: 1 },
+  poolName: { flex: 1, minWidth: 0 },
+  poolRow: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 8 },
   itemTitle: { fontSize: 14, color: base.ink },
   itemAmount: { fontSize: 14, fontWeight: '700', color: base.ink },
   struck: { textDecorationLine: 'line-through', color: base.sub },
