@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 
 import { Chip } from '@/components/controls';
+import { DietPanel } from '@/components/diet-panel';
 import { TripMissing } from '@/components/empty-state';
 import { ErrorBox, Field, PrimaryButton } from '@/components/form';
 import { tripCountry } from '@/lib/countries';
@@ -45,9 +46,11 @@ type Shown = {
   en: string | null;
   /** 내 문장이면 지울 수 있다 */
   mineId: string | null;
+  /** 여러 문장이라 크게 띄울 때 글씨를 조금 줄인다(못 먹는 것 카드) */
+  long?: boolean;
 };
 
-type Tab = PhraseCategory | 'mine';
+type Tab = PhraseCategory | 'mine' | 'diet';
 
 /**
  * 회화(시안 16). 문장을 누르면 크게 띄워서 상대에게 보여 주고, "듣기"로 폰이 읽어 준다.
@@ -130,30 +133,32 @@ function PhraseList({ tripId, guess }: { tripId: string; guess: PhraseLang }) {
 
   const langLabel = phraseLangs.find((option) => option.key === lang)?.label ?? '';
   const shown: Shown[] =
-    tab === 'mine'
-      ? mine
-          .filter((item) => item.lang === lang)
-          .map((item) => ({
-            key: item.id,
-            ko: item.ko,
-            text: item.text,
-            sound: null,
-            en: null,
-            mineId: item.id,
-          }))
-      : phrases
-          .filter((phrase) => phrase.category === tab)
-          .map((phrase) => {
-            const local = localText(phrase, lang);
-            return {
-              key: phrase.ko,
-              ko: phrase.ko,
-              text: local.text,
-              sound: local.sound,
-              en: lang !== 'en' ? phrase.en : null,
-              mineId: null,
-            };
-          });
+    tab === 'diet'
+      ? []
+      : tab === 'mine'
+        ? mine
+            .filter((item) => item.lang === lang)
+            .map((item) => ({
+              key: item.id,
+              ko: item.ko,
+              text: item.text,
+              sound: null,
+              en: null,
+              mineId: item.id,
+            }))
+        : phrases
+            .filter((phrase) => phrase.category === tab)
+            .map((phrase) => {
+              const local = localText(phrase, lang);
+              return {
+                key: phrase.ko,
+                ko: phrase.ko,
+                text: local.text,
+                sound: local.sound,
+                en: lang !== 'en' ? phrase.en : null,
+                mineId: null,
+              };
+            });
 
   return (
     <>
@@ -184,7 +189,30 @@ function PhraseList({ tripId, guess }: { tripId: string; guess: PhraseLang }) {
             />
           ))}
           <Chip label="내 문장" selected={tab === 'mine'} onPress={() => setTab('mine')} />
+          <Chip label="못 먹는 것" selected={tab === 'diet'} onPress={() => setTab('diet')} />
         </View>
+
+        {tab === 'diet' && (
+          <DietPanel
+            lang={lang}
+            langLabel={langLabel}
+            onShow={(card) =>
+              setBig({
+                key: 'diet',
+                ko: card.ko,
+                text: card.text,
+                sound: null,
+                en: null,
+                mineId: null,
+                long: true,
+              })
+            }
+            onListen={(card) => {
+              Speech.stop().catch(() => {});
+              Speech.speak(card.text, { language: speechLang(lang), rate: 0.85 });
+            }}
+          />
+        )}
 
         {shown.map((phrase) => (
           <View key={phrase.key} style={styles.card}>
@@ -268,8 +296,12 @@ function PhraseList({ tripId, guess }: { tripId: string; guess: PhraseLang }) {
             accessibilityLabel="닫기">
             {big && (
               <>
-                <Text style={styles.bigLocal} adjustsFontSizeToFit numberOfLines={5}>
-                  {big.text}
+                <Text
+                  style={[styles.bigLocal, big.long && styles.bigLong]}
+                  adjustsFontSizeToFit
+                  numberOfLines={big.long ? 14 : 5}>
+                  {/* 여러 문장이면 문장 사이를 한 줄 띄워서 읽기 쉽게 한다. */}
+                  {big.long ? big.text.split('\n').join('\n\n') : big.text}
                 </Text>
                 {big.en && <Text style={styles.bigEn}>{big.en}</Text>}
                 {!!big.ko && <Text style={styles.bigKo}>{big.ko}</Text>}
@@ -329,6 +361,7 @@ const styles = StyleSheet.create({
   bigScreen: { flex: 1, backgroundColor: '#FFFFFF', padding: 28 },
   bigBody: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 },
   bigLocal: { fontSize: 44, fontWeight: '700', color: '#141C2B', textAlign: 'center' },
+  bigLong: { fontSize: 28, lineHeight: 40 },
   bigEn: { fontSize: 20, color: '#141C2B', textAlign: 'center' },
   bigKo: { fontSize: 15, color: '#566173', textAlign: 'center' },
   bigClose: { fontSize: 12, color: '#566173', marginTop: 24 },

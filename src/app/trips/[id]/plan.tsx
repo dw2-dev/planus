@@ -9,7 +9,8 @@ import { PlaceList } from '@/components/place-list';
 import { Timeline } from '@/components/timeline';
 import { TripTabs } from '@/components/trip-tabs';
 import { diffDays, todayKey } from '@/lib/dates';
-import { dayCount, setPlanBActive } from '@/lib/itinerary';
+import { messageOf } from '@/lib/errors';
+import { dayCount, setPlanBActive, setWant, type Place } from '@/lib/itinerary';
 import { patchPlan, planChanged, usePlan } from '@/lib/use-plan';
 import { useTrip } from '@/lib/use-trips';
 import { useAppTheme } from '@/theme/theme-context';
@@ -69,6 +70,27 @@ export default function PlanScreen() {
     await planChanged(tripId);
   };
 
+  const userId = me.userId;
+  const toggleWant = async (place: Place, want: boolean) => {
+    setError(null);
+    // 화면부터 바꾸고 서버에 올린다. 안 되면 새로 읽을 때 원래대로 돌아온다.
+    patchPlan(tripId, (p) => ({
+      ...p,
+      wants: want
+        ? [
+            ...p.wants.filter((w) => !(w.placeId === place.id && w.userId === userId)),
+            { placeId: place.id, userId },
+          ]
+        : p.wants.filter((w) => !(w.placeId === place.id && w.userId === userId)),
+    }));
+    try {
+      await setWant(place, userId, want);
+    } catch (e) {
+      setError(messageOf(e, '표시하지 못했어요. 다시 해 주세요.'));
+    }
+    await planChanged(tripId);
+  };
+
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <ScrollView
@@ -107,12 +129,12 @@ export default function PlanScreen() {
             onSetPlanB={setPlanB}
           />
         ) : (
-          <PlaceList trip={trip} plan={plan} canEdit={me.canEdit} />
+          <PlaceList trip={trip} plan={plan} me={me} onWant={toggleWant} />
         )}
 
         {!me.canEdit && (
           <Text style={styles.readOnly}>
-            보기만 할 수 있는 여행이에요. 다녀온 곳의 내 후기는 남길 수 있어요.
+            보기만 할 수 있는 여행이에요. 가고 싶어요 표시와 다녀온 곳의 내 후기는 남길 수 있어요.
           </Text>
         )}
       </ScrollView>

@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 
 import { Avatar } from '@/components/avatar';
 import { DatePollCard } from '@/components/date-poll-card';
+import { DepartPanel } from '@/components/depart-panel';
 import { TripMissing } from '@/components/empty-state';
 import { ErrorBox } from '@/components/form';
 import { RecapPanel } from '@/components/recap-panel';
@@ -19,6 +20,7 @@ import {
   weekdayName,
   type DateKey,
 } from '@/lib/dates';
+import { departWhen } from '@/lib/depart';
 import { closedWarning, dayCount, dayDate, shownPlace } from '@/lib/itinerary';
 import {
   balanceTotals,
@@ -52,6 +54,7 @@ function longDateLine(start: DateKey, end: DateKey): string {
 /**
  * 여행 개요(시안 04). 날짜와 메이트, 그리고 준비·일정·예산이 어디까지 됐는지 보여 준다.
  * 여행 중에는 맨 위에 "오늘"(시안 19)이, 다녀온 뒤에는 "돌아보기"(시안 21)가 먼저 나온다.
+ * 출발 전날과 출발하는 날에는 그보다 위에 "출발 카드"(안 챙긴 짐, 남은 할 일, 첫 일정)가 뜬다.
  * 날짜를 못 정한 여행은 맨 위에 달력을 두고, 메이트마다 되는 날을 골라 겹치는 날로 정하게 한다.
  */
 export default function TripScreen() {
@@ -84,6 +87,7 @@ export default function TripScreen() {
   }
 
   const phase = tripPhase(trip.startDate, trip.endDate, today);
+  const depart = departWhen(trip.startDate, today);
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
@@ -123,6 +127,10 @@ export default function TripScreen() {
         </View>
 
         {phase === 'undated' && <DatePollCard trip={trip} myId={me?.userId} />}
+
+        {me && depart && (
+          <DepartPanel key={trip.id} trip={trip} when={depart} prep={prep} plan={plan} me={me} />
+        )}
 
         <Link href={{ pathname: '/trips/[id]/mates', params: { id: trip.id } }} asChild>
           <Pressable style={styles.mates} accessibilityRole="button">

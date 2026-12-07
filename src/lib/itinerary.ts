@@ -64,9 +64,18 @@ export type Review = {
   updatedAt: string;
 };
 
-export type Plan = { places: Place[]; stops: Stop[]; planBs: PlanB[]; reviews: Review[] };
+/** 가고 싶어요: 누가 어느 장소에 눌렀는지 */
+export type Want = { placeId: string; userId: string };
 
-export const emptyPlan: Plan = { places: [], stops: [], planBs: [], reviews: [] };
+export type Plan = {
+  places: Place[];
+  stops: Stop[];
+  planBs: PlanB[];
+  reviews: Review[];
+  wants: Want[];
+};
+
+export const emptyPlan: Plan = { places: [], stops: [], planBs: [], reviews: [], wants: [] };
 
 // ---------------------------------------------------------------------------
 // 서버
@@ -80,6 +89,11 @@ function client() {
 /** 서버가 준 오류를 사람이 읽을 말로 바꾼다. */
 function explain(error: ServerError): Error {
   return explainServerError(error, '일정');
+}
+
+/** 표가 서버에 아직 없을 때의 오류인지 */
+function isMissingTable(error: ServerError): boolean {
+  return error.code === 'PGRST205' || error.code === '42P01';
 }
 
 /** 규칙에 막히면 오류 없이 0줄이 돌아온다. 그때 알려 줄 말 */
@@ -129,7 +143,7 @@ async function fetchStops(tripId: string) {
 
 export async function fetchPlan(tripId: string): Promise<Plan> {
   const db = client();
-  const [places, stops, planBs, reviews] = await Promise.all([
+  const [places, stops, planBs, reviews, wants] = await Promise.all([
     db
       .from('places')
       .select('id, trip_id, name, category, area, hours_note, closed_days, created_at')
@@ -141,11 +155,14 @@ export async function fetchPlan(tripId: string): Promise<Plan> {
       .from('reviews')
       .select('stop_id, user_id, rating, comment, updated_at')
       .eq('trip_id', tripId),
+    db.from('place_wants').select('place_id, user_id').eq('trip_id', tripId),
   ]);
   if (places.error) throw explain(places.error);
   if (stops.error) throw explain(stops.error);
   if (planBs.error) throw explain(planBs.error);
   if (reviews.error) throw explain(reviews.error);
+  // 나중에 더한 표라 서버에 아직 없을 수 있다. 그때는 아무도 안 누른 것으로 본다.
+  if (wants.error && !isMissingTable(wants.error)) throw explain(wants.error);
 
   return {
     places: (places.data as PlaceRow[]).map((row) => ({
@@ -194,6 +211,10 @@ export async function fetchPlan(tripId: string): Promise<Plan> {
       rating: row.rating,
       comment: row.comment,
       updatedAt: row.updated_at,
+    })),
+    wants: ((wants.data ?? []) as { place_id: string; user_id: string }[]).map((row) => ({
+      placeId: row.place_id,
+      userId: row.user_id,
     })),
   };
 }
@@ -353,9 +374,51 @@ export async function deleteReview(stopId: string, userId: string): Promise<void
   if (error) throw explain(error);
 }
 
+const WANTS_MISSING = new Error(
+  '서버에 이 기능이 아직 없어요. supabase/migrations의 place_wants SQL을 Supabase에서 실행해 주세요.',
+);
+
+/** 그 장소에 내 "가고 싶어요"를 켜거나 끈다. 보기만 하는 메이트도 할 수 있다. */
+export async function setWant(
+  place: Pick<Place, 'id' | 'tripId'>,
+  userId: string,
+  want: boolean,
+): Promise<void> {
+  const db = client();
+  if (!want) {
+    const { error } = await db
+      .from('place_wants')
+      .delete()
+      .eq('place_id', place.id)
+      .eq('user_id', userId);
+    if (error) throw isMissingTable(error) ? WANTS_MISSING : explain(error);
+    return;
+  }
+  const { error } = await db
+    .from('place_wants')
+    .insert({ place_id: place.id, trip_id: place.tripId });
+  // 23505: 이미 켜져 있다(다른 폰에서 눌렀거나 두 번 눌렀다). 원하는 대로 된 것이다.
+  if (error && error.code !== '23505') {
+    throw isMissingTable(error) ? WANTS_MISSING : explain(error);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 계산
 // ---------------------------------------------------------------------------
+
+/**
+ * 그 장소에 "가고 싶어요"를 누른 사람. 지금 메이트인 사람만, members의 순서대로 돌려준다
+ * (나간 사람의 표시가 서버에 남아 있어도 세지 않는다).
+ */
+export function wantersOf<M extends { userId: string }>(
+  placeId: string,
+  wants: Want[],
+  members: M[],
+): M[] {
+  const ids = new Set(wants.filter((w) => w.placeId === placeId).map((w) => w.userId));
+  return members.filter((m) => ids.has(m.userId));
+}
 
 export const moveModes: { key: MoveMode; label: string }[] = [
   { key: 'walk', label: '걸어서' },

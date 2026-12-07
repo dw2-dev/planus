@@ -2,32 +2,40 @@ import { Link } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { Avatar } from '@/components/avatar';
 import { Chip } from '@/components/controls';
 import { weekdayName } from '@/lib/dates';
 import {
   closedWarning,
   dayDate,
   placeLine,
+  wantersOf,
   type Place,
   type Plan,
   type Stop,
 } from '@/lib/itinerary';
-import type { Trip } from '@/lib/trips';
+import type { Member, Trip } from '@/lib/trips';
 import { useAppTheme } from '@/theme/theme-context';
 import { base } from '@/theme/themes';
 
-type Filter = 'all' | 'unplaced' | 'closed';
+type Filter = 'all' | 'unplaced' | 'closed' | 'wanted';
+
+/** 한 장소에 얼굴을 몇 명까지 보여 줄지. 넘으면 "+2"처럼 줄인다. */
+const MAX_FACES = 5;
 
 type Props = {
   trip: Trip;
   plan: Plan;
-  canEdit: boolean;
+  me: Member;
+  /** 내 "가고 싶어요"를 켜거나 끈다 */
+  onWant: (place: Place, want: boolean) => void;
 };
 
 /** 가고 싶은 곳(시안 09). 일정에 넣기 전의 장소도, 넣은 장소도 여기 모인다. */
-export function PlaceList({ trip, plan, canEdit }: Props) {
+export function PlaceList({ trip, plan, me, onWant }: Props) {
   const { theme } = useAppTheme();
   const [filter, setFilter] = useState<Filter>('all');
+  const canEdit = me.canEdit;
 
   const rows = plan.places.map((place) => {
     const stops = plan.stops
@@ -35,12 +43,29 @@ export function PlaceList({ trip, plan, canEdit }: Props) {
       .sort((a, b) => a.day - b.day);
     // 넣어 둔 날 중에 쉬는 요일과 겹치는 날
     const closedOn = stops.filter((stop) => closedWarning(place, dayDate(trip, stop.day)));
-    return { place, stops, closedOn };
+    // 지금 메이트인 사람 중에 "가고 싶어요"를 누른 사람
+    const wanters = wantersOf(place.id, plan.wants, trip.members);
+    return { place, stops, closedOn, wanters };
   });
 
   const unplaced = rows.filter((row) => row.stops.length === 0);
   const closed = rows.filter((row) => row.closedOn.length > 0);
-  const shown = filter === 'unplaced' ? unplaced : filter === 'closed' ? closed : rows;
+  const anyWant = rows.some((row) => row.wanters.length > 0);
+  // 인기순: 많이 고른 곳이 위로. 같은 수면 적어 둔 순서 그대로다.
+  const byWants = rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => b.row.wanters.length - a.row.wanters.length || a.index - b.index)
+    .map((item) => item.row);
+  // 표시가 다 꺼져서 "인기순" 칩이 사라졌으면 전체로 돌아간다.
+  const picked: Filter = filter === 'wanted' && !anyWant ? 'all' : filter;
+  const shown =
+    picked === 'unplaced'
+      ? unplaced
+      : picked === 'closed'
+        ? closed
+        : picked === 'wanted'
+          ? byWants
+          : rows;
 
   return (
     <View style={styles.wrap}>
@@ -48,19 +73,26 @@ export function PlaceList({ trip, plan, canEdit }: Props) {
         <View style={styles.filters} accessibilityRole="radiogroup">
           <Chip
             label={`전체 ${rows.length}`}
-            selected={filter === 'all'}
+            selected={picked === 'all'}
             onPress={() => setFilter('all')}
           />
           <Chip
             label={`아직 안 넣음 ${unplaced.length}`}
-            selected={filter === 'unplaced'}
+            selected={picked === 'unplaced'}
             onPress={() => setFilter('unplaced')}
           />
           {closed.length > 0 && (
             <Chip
               label={`휴무 주의 ${closed.length}`}
-              selected={filter === 'closed'}
+              selected={picked === 'closed'}
               onPress={() => setFilter('closed')}
+            />
+          )}
+          {anyWant && (
+            <Chip
+              label="인기순"
+              selected={picked === 'wanted'}
+              onPress={() => setFilter('wanted')}
             />
           )}
         </View>
@@ -78,19 +110,22 @@ export function PlaceList({ trip, plan, canEdit }: Props) {
       {rows.length > 0 && shown.length === 0 && (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>
-            {filter === 'unplaced' ? '모두 일정에 넣었어요.' : '여기에 해당하는 곳이 없어요.'}
+            {picked === 'unplaced' ? '모두 일정에 넣었어요.' : '여기에 해당하는 곳이 없어요.'}
           </Text>
         </View>
       )}
 
-      {shown.map(({ place, stops, closedOn }) => (
+      {shown.map(({ place, stops, closedOn, wanters }) => (
         <PlaceCard
           key={place.id}
           trip={trip}
           place={place}
           stops={stops}
           closedOn={closedOn}
+          wanters={wanters}
+          mine={wanters.some((m) => m.userId === me.userId)}
           canEdit={canEdit}
+          onWant={onWant}
         />
       ))}
 
@@ -114,10 +149,15 @@ type CardProps = {
   place: Place;
   stops: Stop[];
   closedOn: Stop[];
+  /** "가고 싶어요"를 누른 메이트 */
+  wanters: Member[];
+  /** 나도 눌렀는지 */
+  mine: boolean;
   canEdit: boolean;
+  onWant: (place: Place, want: boolean) => void;
 };
 
-function PlaceCard({ trip, place, stops, closedOn, canEdit }: CardProps) {
+function PlaceCard({ trip, place, stops, closedOn, wanters, mine, canEdit, onWant }: CardProps) {
   const { theme } = useAppTheme();
   const line = placeLine(place);
 
@@ -186,6 +226,33 @@ function PlaceCard({ trip, place, stops, closedOn, canEdit }: CardProps) {
           넣어 둔 날({closedOn.map(dayLabel).join(', ')})이 쉬는 날이에요
         </Text>
       )}
+
+      <View style={styles.wantRow}>
+        <Pressable
+          style={[styles.want, mine && { backgroundColor: theme.tint, borderColor: theme.tint }]}
+          onPress={() => onWant(place, !mine)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: mine }}
+          accessibilityLabel={`${place.name} 가고 싶어요`}>
+          <Text style={[styles.wantLabel, mine && { color: theme.accentText }]}>
+            {mine ? '♥ 가고 싶어요' : '♡ 가고 싶어요'}
+          </Text>
+        </Pressable>
+        {wanters.length > 0 && (
+          <View
+            style={styles.faces}
+            accessible
+            accessibilityLabel={`${wanters.map((m) => m.nickname).join(', ')} ${wanters.length}명이 가고 싶어 해요`}>
+            {wanters.slice(0, MAX_FACES).map((m) => (
+              <Avatar key={m.userId} name={m.nickname} size={24} />
+            ))}
+            {wanters.length > MAX_FACES && (
+              <Text style={styles.facesMore}>+{wanters.length - MAX_FACES}</Text>
+            )}
+            <Text style={styles.facesCount}>{wanters.length}명</Text>
+          </View>
+        )}
+      </View>
     </View>
   );
 }
@@ -219,7 +286,26 @@ const styles = StyleSheet.create({
   tagLabel: { fontSize: 12, fontWeight: '700' },
   put: { minHeight: 44, paddingHorizontal: 6, justifyContent: 'center' },
   putLabel: { fontSize: 13, fontWeight: '700' },
-  warning: { fontSize: 13, fontWeight: '500', color: base.warning, paddingBottom: 8 },
+  warning: { fontSize: 13, fontWeight: '500', color: base.warning, paddingBottom: 4 },
+  wantRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingBottom: 6,
+  },
+  want: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: base.border,
+    justifyContent: 'center',
+  },
+  wantLabel: { fontSize: 13, fontWeight: '700', color: base.sub },
+  faces: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
+  facesMore: { fontSize: 12, fontWeight: '700', color: base.sub },
+  facesCount: { fontSize: 12, color: base.sub, marginLeft: 2 },
   add: {
     minHeight: 56,
     borderRadius: 20,
